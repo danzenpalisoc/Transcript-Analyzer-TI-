@@ -36,14 +36,36 @@ var SCORECARD_CHAR_W = 0.52;
 var SCORECARD_LINE_H = 1.2;
 
 function _slCharsPerLine_(widthPt, size) { return Math.max(4, Math.floor(widthPt / (size * SCORECARD_CHAR_W))); }
+// Width of every printable ASCII character in Arial, in 1/1000 of the font size, from the space (code 32) to the tilde (code 126).
+// Counting every character as the same width (SCORECARD_CHAR_W) under-measured capitals, digits and wide letters: a 29-letter NAME IN
+// CAPITALS needs about 35% more room than the same number of lower-case letters, so it wrapped onto a second line and spilled out of its
+// box. With the real widths a capital, a digit, an "i" and a space each get what they need.
+var SCORECARD_ARIAL_W = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+  1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+  667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+  333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+  556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+function _slCharW_(c) {
+  var code = c.charCodeAt(0);
+  if (code >= 32 && code <= 126) return SCORECARD_ARIAL_W[code - 32] / 1000;
+  if (code > 0x2E7F) return 1.0;   // CJK and other full-width characters
+  return 0.6;                      // accented letters and the rest
+}
+// Width in pt of a text. 12% is added: the bold weight, used for names and numbers, is about 8% wider than regular, and a little more is left for rounding.
+function _slTextW_(s, size) {
+  var w = 0;
+  for (var i = 0; i < s.length; i++) w += _slCharW_(s.charAt(i));
+  return w * size * 1.12;
+}
 function _slLines_(text, widthPt, size) {
-  var cpl = _slCharsPerLine_(widthPt, size), words = String(text).split(/\s+/), lines = 1, cur = 0;
+  var words = String(text).split(/\s+/), lines = 1, cur = 0, space = _slTextW_(' ', size), maxW = Math.max(widthPt, size * 2);
   words.forEach(function(w) {
-    var len = w.length;
-    if (cur === 0) { cur = len; }
-    else if (cur + 1 + len <= cpl) { cur += 1 + len; }
-    else { lines++; cur = len; }
-    while (cur > cpl) { lines++; cur -= cpl; }
+    var ww = _slTextW_(w, size);
+    if (cur === 0) { cur = ww; }
+    else if (cur + space + ww <= maxW) { cur += space + ww; }
+    else { lines++; cur = ww; }
+    while (cur > maxW) { lines++; cur -= maxW; }
   });
   return lines;
 }
@@ -60,7 +82,12 @@ function _slFitText_(text, widthPt, size, maxLines) {
     if (_slLines_(next + '…', widthPt, size) > maxLines) break;
     out = next;
   }
-  if (!out) out = t.substring(0, Math.max(1, _slCharsPerLine_(widthPt, size) * maxLines - 1));
+  if (!out) {
+    // one word longer than the room: cut it by its measured width, not by a guessed number of characters
+    var cut = Math.max(1, _slCharsPerLine_(widthPt, size) * maxLines - 1);
+    out = t.substring(0, cut);
+    while (cut > 1 && _slLines_(out + '…', widthPt, size) > maxLines) { cut--; out = t.substring(0, cut); }
+  }
   return out.replace(/[\s,;:.\-–]+$/, '') + '…';
 }
 

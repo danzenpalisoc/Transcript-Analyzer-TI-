@@ -36,7 +36,7 @@ const BROWSER = [
   'getFlagDropdownOptions', 'getObserverInfo', 'getOverviewHighlightsLowlights', 'getQAUsersFromSheet', 'getRosterAll',
   'getRosterBySapId', 'getSalesAttemptedCounts', 'getSapIdForParticipant', 'getTranscriptMetadataAndRoster',
   'sendAnalyticsBriefing', 'sendAuditEmail', 'submitTranscript', 'synthesizeSpeech', 'warmLookupCaches',
-  'createScorecardDeck',
+  'createScorecardDeck', 'saveEvalSurvey',
 ];
 const MAINTENANCE = [
   'diagnoseATDataColumns', 'repairNextTruncated', 'repairTruncatedSalesEvaluations', 'diagnoseRosterColumns',

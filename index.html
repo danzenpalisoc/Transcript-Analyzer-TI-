@@ -3452,6 +3452,7 @@ function _doSubmit(formData) {
         document.getElementById('sheet-link').href = result.sheetUrl;
       }
       _lastHTML = result.html || '';
+      _dbStale = true;   // the audit is saved now, so the dashboard's copy of the audits is out of date
 
       // Audit ref
       if (result.auditRef) {
@@ -3487,9 +3488,9 @@ function _doSubmit(formData) {
       }
 
       if (result.fromCache) {
-        showCache('&#9889; This Interaction ID was already analyzed. Showing cached results — no AI cost.');
+        showCache('This Interaction ID was already analyzed. Showing cached results — no AI cost.');   // the lightning bolt is already in the alert's markup; the message is set as text, so an entity would show as typed
       } else if (result.warnings && result.warnings.length) {
-        showCache('&#9888; Saved, but: ' + result.warnings.join(' | '));
+        showCache('⚠ Saved, but: ' + result.warnings.join(' | '));
       }
       openModal(document.getElementById('transcript').value, _lastHTML);
 
@@ -4093,6 +4094,8 @@ var _tabHLGen        = { r: 0, s: 0 }; // same guard for Repeats/Sales tab H&L, 
 var _dbDataSeq       = 0; // numbers each dbHandleData call, so a slow older reply cannot overwrite a newer one
 var _hlTimers        = {}; // pending (debounced) AI highlight requests
 var _dbLoaded      = false;
+var _dbStale       = false; // an audit was saved or emailed in this session, so the audits the dashboard holds are out of date
+var _dbFetchSeq    = 0;     // numbers each fetch of the dashboard rows: an older reply must not overwrite a newer one (or its saved copy)
 
 var _dbAuditLog    = [];
 var _dbAlFiltered  = [];
@@ -4488,6 +4491,9 @@ function openDashboard() {
   document.getElementById('dashboard-panel').classList.add('visible');
   document.getElementById('analytics-fab').style.display = 'flex';
   if (!_dbLoaded) loadDashboardData();
+  // An audit saved or emailed since the dashboard was loaded is not in it (a new name was missing from the Team Member filter until
+  // Refresh was pressed). Read it again, as the Refresh button does.
+  else if (_dbStale) { _dbStale = false; dbForceRefresh(); }
 }
 function closeDashboard() {
   document.getElementById('dashboard-panel').classList.remove('visible');
@@ -4696,7 +4702,7 @@ function loadDashboardData() {
   var cachedRoster  = lsGet(LS_ROSTER_KEY,  LS_ROSTER_AGE);
   var cachedAudit   = lsGet(LS_AUDITLOG_KEY, LS_AUDITLOG_AGE);
 
-  if (cachedDash) {
+  if (cachedDash && cachedDash.rows && cachedDash.rows.length) {   // a saved copy with no rows is a failed read from before, not a dashboard
     // Instant render from localStorage — user sees data in <50ms
     if (cachedRoster) _dbRoster = cachedRoster;
     if (cachedAudit)  _dbAuditLog = cachedAudit;
@@ -4717,14 +4723,15 @@ function loadDashboardData() {
 // Fetch dashboard + roster + auditlog in parallel, render when all done
 function _fetchAllParallel(onDone) {
   var pending = 3, dashResult = null, rosterResult = null, auditResult = null;
+  var mySeq = ++_dbFetchSeq;   // a Refresh pressed meanwhile starts a newer fetch; this one must then stand aside
   function check() {
     pending--;
     if (pending > 0) return;
     if (rosterResult) _dbRoster    = rosterResult;
     if (auditResult)  _dbAuditLog  = auditResult;
-    if (dashResult) {
-      dbHandleData(dashResult, false);
-      lsSet(LS_CACHE_KEY, dashResult);
+    if (dashResult && mySeq === _dbFetchSeq) {
+      if (dashResult.error) _dbLoadFailed();   // a failed read is shown as one, and is not kept for 30 minutes as an empty dashboard
+      else { dbHandleData(dashResult, false); lsSet(LS_CACHE_KEY, dashResult); }
     }
     if (onDone) onDone();
   }
@@ -4786,9 +4793,21 @@ function _refreshQAPill() {
 }
 
 // Background refresh — doesn't show loading spinner
+// Shown when the audits could not be read (the server says so with an error). Nothing is saved, so the next load tries again.
+function _dbLoadFailed() {
+  var el = document.getElementById('db-cache-status');
+  if (el) { el.textContent = '⚠ The audits could not be loaded. Press Refresh to try again.'; el.style.color = '#C12335'; }
+  dbSetLoading(false);
+}
+
 function _refreshAllInBackground() {
+  var mySeq = ++_dbFetchSeq;
   google.script.run
-    .withSuccessHandler(function(r){ lsSet(LS_CACHE_KEY, r); dbHandleData(r, false); })
+    .withSuccessHandler(function(r){
+      if (mySeq !== _dbFetchSeq) return;               // a newer fetch (the Refresh button) has started: this older reply must not replace it or its saved copy
+      if (!r || r.error) { if (!_dbLoaded) _dbLoadFailed(); return; }   // keep what is on screen; do not save a failed read
+      lsSet(LS_CACHE_KEY, r); dbHandleData(r, false);
+    })
     .withFailureHandler(function(){})
     .getDashboardData();
   google.script.run
@@ -4809,10 +4828,13 @@ function dbForceRefresh() {
   dbSetLoading(true);
   // Clear all localStorage caches
   lsDel(LS_CACHE_KEY); lsDel(LS_ROSTER_KEY); lsDel(LS_AUDITLOG_KEY);
+  var mySeq = ++_dbFetchSeq;   // makes any older fetch still in flight stand aside
   google.script.run
     .withSuccessHandler(function(result) {
       btn.disabled = false;
       btn.textContent = '⟳ Refresh';
+      if (mySeq !== _dbFetchSeq) return;   // an even newer Refresh has started
+      if (!result || result.error) { dbSetLoading(false); alert('Refresh failed: the audits could not be read. Please try again in a moment.'); return; }
       dbHandleData(result, false);
       lsSet(LS_CACHE_KEY, result);
       _loadQAUsers();
@@ -6371,21 +6393,36 @@ function handleSubmitEmail() {
       document.getElementById('email-overlay').classList.remove('visible');
       document.getElementById('btn-submit').disabled = false;
       if (!result.success) {
+        // The same audit was emailed a moment ago (a double click, or a retry after a reply that never came): nothing was sent again.
+        if (result.alreadySent) { showWarning('⚠️ ' + result.error); lockFormAfterSubmit(result.auditRef || _currentAuditRef); return; }
         showError('Email error: ' + result.error);
         return;
       }
+      _dbStale = true;   // the email status of this audit changed on the sheet
       var modeLabel = _emailMode === 'test' ? ' [TEST MODE]' : '';
-      // An address that is not on a company domain is never mailed (EmailGuard). Say so here, so the analyst knows that person did not get it.
+      // Say plainly who did NOT get it, so a send that reached only some of the people is never read as complete.
+      var notes = [];
+      if (result.emailWarning) notes.push('⚠️ ' + result.emailWarning);
+      // An address that is not on a company domain is never mailed (EmailGuard).
       var dropped = result.droppedRecipients || [];
       var droppedMsg = dropped.length
         ? '⚠️ NOT emailed, because it is not a company address: ' + dropped.join(', ') + '. That person did not receive this audit. Tell the QA and LS admin team so the address on the roster can be corrected.'
         : '';
-      if (result.emailWarning) {
-        showWarning('⚠️ ' + result.emailWarning + (droppedMsg ? ' ' + droppedMsg : ''));
-      } else {
-        showSuccess('&#10003; Audit emailed successfully to: ' + result.recipients.join(', ') + modeLabel);
-        if (droppedMsg) showWarning(droppedMsg);
+      if (droppedMsg) notes.push(droppedMsg);
+      var missing = result.missingRecipients || [];
+      if (missing.length) notes.push('⚠️ NOT emailed (no usable address found): ' + missing.join(', ') + '. Tell the QA and LS admin team so the address can be added.');
+      if (result.statusNotSaved) notes.push('⚠️ The email went out, but the Audit Log could not be updated and may still say Pending. Do not send it again. Tell the QA and LS admin team.');
+      if (result.keepOpen || result.emailWarning) {
+        // Nobody, or not the team member, got it: leave the form open so it can be sent again once it is fixed.
+        if (!result.emailWarning) {
+          if (result.recipients && result.recipients.length) showSuccess('✓ Emailed to: ' + result.recipients.join(', ') + modeLabel);
+          notes.push('The form is still open: once the address is fixed, press Submit & Send Email again.');
+        }
+        showWarning(notes.join(' '));
+        return;
       }
+      showSuccess('✓ Audit emailed successfully to: ' + result.recipients.join(', ') + modeLabel);
+      if (notes.length) showWarning(notes.join(' '));
       lockFormAfterSubmit(result.auditRef || _currentAuditRef);
     })
     .withFailureHandler(function (err) {

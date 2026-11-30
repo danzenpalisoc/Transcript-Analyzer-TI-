@@ -77,6 +77,11 @@ var ERROR_LOG_HEADERS = [
   'Error Message', 'Stack (truncated)'
 ];
 
+// The rating a team member gives on the evaluation page (EvalView), one row each time Submit Feedback is pressed.
+var EVAL_SURVEY_SHEET   = 'Eval_Survey';
+var EVAL_SURVEY_HEADERS = ['Submitted At', 'Audit Ref', 'Rating (1-5)', 'Experience Type', 'Comments', 'Respondent'];
+var EVAL_SURVEY_TYPES   = ['', 'Coaching Session', 'Side-by-Side Monitoring', 'Remote Monitoring', 'Calibration', 'Self-Review'];   // the choices in EvalView.html
+
 // External audit tracking spreadsheet (shared by user)
 var AUDIT_TRACKING_SS_ID = '1wy65jF6bz15tIQs5uozxksA2z7yDwxWOszaOrVCGuaM';
 

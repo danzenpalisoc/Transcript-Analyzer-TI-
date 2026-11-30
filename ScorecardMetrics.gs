@@ -212,7 +212,17 @@ function buildAgentCards_(rows, extras) {
   var haveLob = (typeof scorecardLobKey_ === 'function' && typeof scorecardLobTargets_ === 'function');
   var agentSection = {}, sectionKey = {}, sectionMs = {};
   order.forEach(function(k) {
-    var a = byAgent[k], lobKey = haveLob ? scorecardLobKey_(_scMostCommon_(a.rows.map(function(r) { return r['Line of Business']; }))) : '';
+    // The scorecard the agent was audited under MOST OFTEN. Each audit is mapped to its scorecard first and the audits are counted by
+    // scorecard: counting the raw spellings split the vote (3 "MOB CLS", 2 "PF CxSS" and 2 "CxSS" put an agent with 4 PF CxSS audits on
+    // MOB CLS). A spelling with no scorecard counts as "other"; a blank LOB counts for nothing. A tie goes to the first one seen.
+    var a = byAgent[k], lobKey = '';
+    if (haveLob) {
+      var top = _scMostCommon_(a.rows.map(function(r) {
+        var lobKeyOfRow = scorecardLobKey_(r['Line of Business']);
+        return lobKeyOfRow || (_scName_(r['Line of Business']) ? '~other' : '');
+      }));
+      lobKey = top === '~other' ? '' : top;
+    }
     var sec = haveLob ? (lobKey || 'Other LOB') : '';
     agentSection[k] = sec; sectionKey[sec] = lobKey;
     a.rows.forEach(function(r) {
@@ -284,7 +294,7 @@ function _scBuildCard_(agent, TH, ww, lob) {
     { key: 'resolution', label: 'Resolution rate', value: resolution, display: resolution === null ? 'N/A' : resolution + '%',
       status: _scStatus_(resolution, TH.resolution), target: _scTargetText_(TH.resolution, '%'),
       sub: den ? 'Partial ' + rc.partial + ' | Unresolved ' + rc.no : 'No verdict recorded' },
-    { key: 'flags', label: 'Critical flags', value: flagsPer, display: flagsPer === null ? 'N/A' : (flagsRaw > 0 && flagsPer === 0 ? '<0.1' : flagsPer.toFixed(1)),
+    { key: 'flags', label: 'Critical flags', value: flagsPer, raw: flagsRaw, display: flagsPer === null ? 'N/A' : (flagsRaw > 0 && flagsPer === 0 ? '<0.1' : flagsPer.toFixed(1)),
       status: _scStatus_(flagsRaw, TH.flags), target: _scTargetText_(TH.flags, ' per audit'),
       sub: flagTotal + ' flag' + (flagTotal === 1 ? '' : 's') + ' in ' + n + ' audit' + (n === 1 ? '' : 's') },
     salesOnly
@@ -407,7 +417,10 @@ function buildGroupSummary_(built, label, filtersText, audits, section) {
       var t = c.tiles.filter(function(x) { return x.key === key; })[0];
       if (!t) return;
       counts[counts.hasOwnProperty(t.status) ? t.status : 'none']++;
-      if (t.value !== null && t.value !== undefined) vals.push(t.value);
+      // The flags tile SHOWS flags per audit to one decimal but is JUDGED on the unrounded value (1 flag in 21 audits is not 0). The
+      // group average must use the judged value too: averaging the shown 0.0 made the group "On target" while the agent was Below.
+      var gv = (key === 'flags' && typeof t.raw === 'number') ? t.raw : t.value;
+      if (gv !== null && gv !== undefined) vals.push(gv);
     });
     if (!vals.length) return;
     var sum = 0; vals.forEach(function(v) { sum += v; });

@@ -1738,8 +1738,12 @@ function getAdminRecipients_() {
  *   Team Member + Team Leader Email + OM Email + QA Observer
  *
  * Admin/Dev is intentionally excluded — notifyAdmins_() handles that separately.
+ *
+ * It returns the address list. When a second argument rolesOut (an array) is given it is also filled with WHO was found and who
+ * was not, [{ role, email ('' when not found), expected }], so a send that reaches only some of the people it should is not
+ * reported as complete (see _missingRoles_).
  */
-function buildAuditRecipients_(formData) {
+function buildAuditRecipients_(formData, rolesOut) {
   var agentName = (formData.participant || '').trim();
   var sapId     = (formData.sapId       || '').trim();
 
@@ -1805,11 +1809,36 @@ function buildAuditRecipients_(formData) {
   // ── Deduplicate + validate ────────────────────────────────────────────────
   var validRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   var seen = {};
-  return [teamMemberEmail, recipientB, recipientC, qaEmail].filter(function(e) {
+  var list = [teamMemberEmail, recipientB, recipientC, qaEmail].filter(function(e) {
     if (!e || !validRe.test(e) || seen[e.toLowerCase()]) return false;
     seen[e.toLowerCase()] = true;
     return true;
   });
+  // Who was expected and who was found. A leader or manager is expected only when the form names one; the team member and,
+  // for a trainee, the trainer and supervisor are always expected; the QA observer when the audit has one.
+  if (rolesOut) {
+    var ok = function(e) { return e && validRe.test(e) ? e : ''; };
+    rolesOut.push({ role: 'Team member', email: ok(teamMemberEmail), expected: true });
+    if (traineeInfo) {
+      rolesOut.push({ role: 'Trainer', email: ok(recipientB), expected: true });
+      rolesOut.push({ role: 'Trainer supervisor', email: ok(recipientC), expected: true });
+    } else {
+      rolesOut.push({ role: 'Team leader', email: ok(recipientB), expected: !!(formData.teamLeader || '').trim() });
+      rolesOut.push({ role: 'Ops manager', email: ok(recipientC), expected: !!(formData.opsManager || '').trim() });
+    }
+    rolesOut.push({ role: 'QA', email: ok(qaEmail), expected: !!(observerName || (formData.observerEmail || '').trim()) });
+  }
+  return list;
+}
+
+// The roles that should have got this audit and did not: no address found, or the address was dropped because it is not a
+// company address (droppedList). Returns the role names, for example ['Team member', 'Ops manager'].
+function _missingRoles_(roles, droppedList) {
+  var dropped = {};
+  (droppedList || []).forEach(function(d) { dropped[String(d).toLowerCase()] = true; });
+  return (roles || []).filter(function(r) {
+    return r.expected && (!r.email || dropped[r.email.toLowerCase()]);
+  }).map(function(r) { return r.role; });
 }
 
 // ── Agent email lookup from main roster file ──────────────────────────────────
@@ -2231,6 +2260,39 @@ function doGet(e) {
 }
 
 // ── Evaluation view — fetch all data for a single audit ref ──────────────────
+// The rating a team member gives on the evaluation page. EvalView used to show "Your feedback has been recorded" without saving
+// anything. Now it is written on the Eval_Survey sheet (one row for each press of Submit Feedback), after checking that the audit
+// exists, limiting how many a person can send in an hour, and storing every text as text (never as a formula).
+function saveEvalSurvey(auditRef, stars, expType, comments) {
+  try {
+    var ref = _oneLine_(auditRef, 64);
+    if (!ref) return { success: false, error: 'Missing audit reference.' };
+    var n = parseInt(stars, 10);
+    if (!(n >= 1 && n <= 5)) return { success: false, error: 'Please select a star rating from 1 to 5.' };
+    var type = EVAL_SURVEY_TYPES.indexOf(String(expType || '')) !== -1 ? String(expType || '') : '';
+    var text = String(comments || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ').trim().substring(0, 1000);
+    var who = ''; try { who = (Session.getActiveUser().getEmail() || '').toString().toLowerCase().trim(); } catch (ce) {}
+    if (!_surveyRateTake_(who)) return { success: false, error: 'You have sent a lot of feedback in the last hour. Please try again later.' };
+
+    var exists = readAuditLog_().some(function(r) { return String(r['Audit Ref'] || '').trim() === ref; });
+    if (!exists) return { success: false, error: 'Audit reference not found.' };
+
+    var asText = function(v) { var s = String(v === null || v === undefined ? '' : v); return /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
+    var sheet = getOrCreateSheet(getOrCreateSpreadsheet(), EVAL_SURVEY_SHEET);
+    ensureHeaders(sheet, EVAL_SURVEY_HEADERS);   // takes the script lock itself, so it runs before the locked write below
+    var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'M/d/yyyy HH:mm:ss');
+    var saved = _withSheetLock_(AUDIT_SAVE_LOCK_WAIT_MS, function() {
+      sheet.appendRow([stamp, asText(ref), n, asText(type), asText(text), asText(who)]);
+      return true;
+    });
+    if (!saved.locked) return { success: false, error: 'The spreadsheet is busy right now. Please press Submit Feedback again in a minute.' };
+    return { success: true };
+  } catch (e) {
+    Logger.log('saveEvalSurvey error: ' + e);
+    return { success: false, error: 'Your feedback could not be saved. Please try again in a moment.' };
+  }
+}
+
 function getEvalViewData(auditRef) {
   try {
     // ── Fast path: CacheService (avoids all sheet reads on repeat visits) ────────
@@ -3635,7 +3697,8 @@ function getDashboardData() {
     return { rows: rows, ts: ts, rowCount: rows.length, fromCache: false };
   } catch(e) {
     Logger.log('getDashboardData error: ' + e);
-    return { rows: [], ts: '', rowCount: 0, fromCache: false };
+    // error is set so the page can tell a failed read from a sheet that is really empty (and does not keep it for 30 minutes)
+    return { rows: [], ts: '', rowCount: 0, fromCache: false, error: String(e) };
   }
 }
 
@@ -3650,7 +3713,7 @@ function getDashboardDataFresh() {
     return { rows: rows, ts: ts, rowCount: rows.length, fromCache: false };
   } catch(e) {
     Logger.log('getDashboardDataFresh error: ' + e);
-    return { rows: [], ts: '', rowCount: 0, fromCache: false };
+    return { rows: [], ts: '', rowCount: 0, fromCache: false, error: String(e) };
   }
 }
 
@@ -3699,7 +3762,10 @@ function _findAuditRowIndex(refVals, idVals, wantRef, wantInteractionId) {
 // the analyst ever sees the report, so an override made afterwards has to be
 // written back — and this is the one call that already reaches both sheets on
 // send, so it costs no extra execution. Omitted or blank leaves the value alone.
+// RETURNS true when the status was written on the Audit_Log row of this audit, false when it was not (an error, or the row was
+// not found). It used to return nothing and swallow every error, so a send that went out could still show "Not Sent".
 function updateDashboardPDFLink_(interactionId, emailStatus, recipients, auditRef, issueResolved) {
+  var wrote = false;
   try {
     var ss = getOrCreateSpreadsheet();
     // Everything written below goes in with setValue, which turns a string that starts with = into a FORMULA that runs with the
@@ -3760,7 +3826,7 @@ function updateDashboardPDFLink_(interactionId, emailStatus, recipients, auditRe
         : -1;
       for (var j = 0; j < logIds.length; j++) {
         if (logByRef ? j === logPick : logIds[j][0].toString().trim() === interactionId.trim()) {
-          if (logStatusCol > 0) logSheet.getRange(j + 2, logStatusCol).setValue(status);
+          if (logStatusCol > 0) { logSheet.getRange(j + 2, logStatusCol).setValue(status); wrote = true; }
           if (logRecipCol  > 0) logSheet.getRange(j + 2, logRecipCol).setValue(safe((recipients || []).join(', ')));
           if (logResCol > 0 && resolvedOverride)
             logSheet.getRange(j + 2, logResCol).setValue(resolvedOverride);
@@ -3771,7 +3837,8 @@ function updateDashboardPDFLink_(interactionId, emailStatus, recipients, auditRe
 
     invalidateDashboardCache_();
     invalidateAuditLogCache_();   // Audit_Log holds the Email Status and Recipients too; its cache showed Not Sent for 20 minutes
-  } catch(e) { Logger.log('updateDashboardPDFLink_: ' + e); }
+  } catch(e) { Logger.log('updateDashboardPDFLink_: ' + e); wrote = false; }
+  return wrote;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4434,6 +4501,12 @@ function sendAuditEmail(formData, htmlResult) {
       logSubmissionError_('sendAuditEmail:notYourAudit', formData, new Error(notYoursMsg));
       return { success: false, error: notYoursMsg };
     }
+    // A double click, or a retry after a reply that never arrived, must not mail everyone twice.
+    if (formData.emailMode !== 'test' && _recentlyEmailed_(auditRefCheck) && !(callerIsAdmin && formData.resend === true)) {
+      Logger.log('sendAuditEmail: ' + auditRefCheck + ' was emailed a moment ago; nothing sent again');
+      return { success: false, alreadySent: true, auditRef: auditRefCheck,
+        error: 'This audit was already emailed a moment ago, so nothing was sent again. Check the green message or the Audit Log to see who received it.' };
+    }
     if (!_emailRateTake_(_callerEmail, callerIsAdmin)) {
       return { success: false, error: 'You have already sent a lot of audit emails in the last hour, so nothing was sent. Please try again later.' };
     }
@@ -4452,12 +4525,12 @@ function sendAuditEmail(formData, htmlResult) {
     }
     var effectiveMode = (formData.emailMode === 'test') ? 'test' : 'live';
 
-    var recipients;
+    var recipients, _roles = [];
     if (effectiveMode === 'test') {
       var adminList = getRecipientsFromRoster_('Admin/Dev');
       recipients = adminList.map(function(r) { return r.email; }).filter(Boolean);
     } else {
-      recipients = buildAuditRecipients_(formData);
+      recipients = buildAuditRecipients_(formData, _roles);
     }
     // An address outside the company domains is never mailed. It is dropped, logged and reported back so it is not silent.
     var _split = _splitInternalRecipients_(recipients);
@@ -4547,7 +4620,13 @@ function sendAuditEmail(formData, htmlResult) {
     // ── Update sheets — always runs even on partial email failure ─────────────
     // 'Sent' exactly on success — nine call sites in index.html and Dashboard.html
     // count a row as delivered only when this reads `=== 'Sent'`.
-    var sheetStatus = _auditEmailErr ? 'Partial send' : (_auditEmailWarn ? 'Quota exceeded' : 'Sent');
+    // The people who should have got it and did not (no address found, or the address is not a company address). The team member
+    // is the one who must not be missed: without them the audit is NOT delivered, whoever else got the email.
+    var _missing = _roles.length ? _missingRoles_(_roles, _dropped) : [];
+    var _teamMemberMissing = _missing.indexOf('Team member') !== -1;
+    var sheetStatus = _auditEmailErr ? 'Partial send'
+                    : (_auditEmailWarn ? 'Quota exceeded'
+                    : (_teamMemberMissing ? 'Partial send' : 'Sent'));
 
     // htmlResult is the analyst's EDITED report, so the Issue Resolution badge
     // here reflects any override they made after reading the evaluation. The
@@ -4561,12 +4640,21 @@ function sendAuditEmail(formData, htmlResult) {
     // status on the sheet) and must not make the whole request report as
     // failed when the email itself went out fine. Same reasoning as the
     // notifyAdmins_/updateCachedResult_ guards just below.
-    try {
-      updateDashboardPDFLink_(interactionId, sheetStatus, recipients, auditRef, resolvedByAnalyst);
-    } catch(de) {
-      Logger.log('updateDashboardPDFLink in sendAuditEmail failed: ' + de);
-      logSubmissionError_('sendAuditEmail:updateDashboardPDFLink', formData, de);
+    // updateDashboardPDFLink_ returns false when the status could not be written (it used to swallow the error, so a send that went
+    // out stayed "Not Sent"). Try once more, and if it still fails say so, so nobody sends the same audit again.
+    var _statusOk = true;
+    for (var _try = 0; _try < 2; _try++) {
+      try {
+        _statusOk = updateDashboardPDFLink_(interactionId, sheetStatus, recipients, auditRef, resolvedByAnalyst) !== false;
+      } catch(de) {
+        _statusOk = false;
+        Logger.log('updateDashboardPDFLink in sendAuditEmail failed: ' + de);
+        logSubmissionError_('sendAuditEmail:updateDashboardPDFLink', formData, de);
+      }
+      if (_statusOk) break;
+      if (_try === 0) { try { Utilities.sleep(800); } catch (se) {} }
     }
+    if (!_statusOk) logSubmissionError_('sendAuditEmail:statusNotSaved', formData, new Error('The email for ' + auditRefCheck + ' went out but its status could not be written on the sheet'));
 
     Logger.log('Audit email ' + (_auditEmailErr ? 'PARTIALLY FAILED' : _auditEmailWarn ? 'QUOTA EXCEEDED' : '') + ' sent to: ' + recipients.join(', '));
     // notifyAdmins_ only runs in live mode. In test mode the main email already went
@@ -4603,6 +4691,10 @@ function sendAuditEmail(formData, htmlResult) {
       _result = { success: true, recipients: recipients, auditRef: auditRef };
     }
     if (_dropped.length) _result.droppedRecipients = _dropped;
+    if (_missing.length) _result.missingRecipients = _missing;        // roles that were not emailed (no address found, or not a company address)
+    if (_auditEmailWarn || _teamMemberMissing) _result.keepOpen = true;   // nobody (or not the team member) got it: the form stays open so it can be sent again
+    if (!_statusOk) _result.statusNotSaved = true;
+    if (effectiveMode === 'live' && !_auditEmailWarn && !_teamMemberMissing) _markEmailed_(auditRefCheck);   // a complete LIVE send: block an immediate second one
     return _result;
 
   } catch(e) {

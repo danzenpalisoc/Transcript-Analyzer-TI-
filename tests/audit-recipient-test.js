@@ -115,5 +115,23 @@ console.log('\nTest 5 — the name map marks a shared name as ambiguous instead 
   check('...without falling through to a first-match sheet scan', opens() === before, 'extra opens: ' + (opens() - before));
 }
 
+console.log('\nTest 6 — rolesOut says who was found and who was not (so a partial send is not reported as complete)');
+{
+  const ctx = sandbox({ _findRosterRow_: () => ({ row: [], email: 'sap-person@telus.com' }) },
+    { lookupAgentEmail_: () => '', resolveEmail_: n => (n === 'Jordan Pierce' ? 'jordan@telus.com' : '') });
+  const roles = [];
+  const r = ctx.buildAuditRecipients_({ participant: 'Maria Cruz', sapId: '1234567', teamLeader: 'Avery Collins', opsManager: 'Jordan Pierce', observerName: 'Analyst One', observerEmail: 'analyst@telus.com' }, roles);
+  const by = n => roles.find(x => x.role === n);
+  check('the address list is unchanged by asking for roles', r.join() === 'sap-person@telus.com,jordan@telus.com,analyst@telus.com', r.join());
+  check('the team member is found', by('Team member').email === 'sap-person@telus.com' && by('Team member').expected === true);
+  check('a team leader the form names but the roster cannot find is expected and has no address', by('Team leader').expected === true && by('Team leader').email === '');
+  check('the ops manager is found', by('Ops manager').email === 'jordan@telus.com');
+  check('the QA observer is found', by('QA').email === 'analyst@telus.com');
+  const none = [];
+  ctx.buildAuditRecipients_({ participant: 'Maria Cruz', sapId: '1234567', teamLeader: '', opsManager: '', observerName: '', observerEmail: '' }, none);
+  check('a leader the form does not name, and no observer, are not expected', !none.find(x => x.role === 'Team leader').expected && !none.find(x => x.role === 'Ops manager').expected && !none.find(x => x.role === 'QA').expected);
+  check('without rolesOut nothing changes', Array.isArray(ctx.buildAuditRecipients_({ participant: 'Maria Cruz', sapId: '1234567' })));
+}
+
 console.log(check.state.failures ? '\nFAILED' : '\nALL TESTS PASSED');
 process.exit(check.state.failures ? 1 : 0);

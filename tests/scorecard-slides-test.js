@@ -21,24 +21,24 @@ const check = makeCheck();
 
 function makeEnv(opts) {
   opts = opts || {};
-  const logs = [], inserts = [], drive = { folders: [], editors: [], created: 0 };
+  const logs = [], inserts = [], drive = { folders: [], editors: [], created: 0, trashed: [], failShare: false };
   const who = { email: 'analyst.one@telus.com' };
   const cacheStore = {};
-  const lockState = { busy: false, released: 0 };
+  const lockState = { busy: false, held: false, released: 0 };
   const api = { failFirst: null, failAll: null };
   const sandbox = {
     Logger: { log: m => logs.push(String(m)) }, JSON, Array, Object, String, Number, Math, Date, RegExp, isFinite, isNaN, Error, parseInt,
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
     Session: { getActiveUser: () => ({ getEmail: () => who.email }) },
-    LockService: { getScriptLock: () => ({ tryLock: () => !lockState.busy, waitLock() {}, releaseLock() { lockState.released++; } }) },
-    CacheService: { getScriptCache: () => ({ get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { cacheStore[k] = v; } }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => { if (lockState.busy) return false; lockState.held = true; return true; }, waitLock() {}, releaseLock() { lockState.held = false; lockState.released++; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { cacheStore[k] = v; }, remove: k => { delete cacheStore[k]; } }) },
     Utilities: {
       base64Encode: s => Buffer.from(String(s)).toString('base64'),
       newBlob: (data, type, name) => ({ data, type, name, setContentType(t) { this.type = t; return this; } }),
       zip: (blobs, name) => ({ zipOf: blobs, name, type: 'application/zip', setContentType(t) { this.type = t; return this; } }),
     },
     Drive: { Files: { insert: (resource, blob, args) => {
-      inserts.push({ resource, blob, args });
+      inserts.push({ resource, blob, args, heldLock: lockState.held });
       if (api.failAll) throw new Error(api.failAll);
       if (api.failFirst && inserts.length === 1) throw new Error(api.failFirst);
       return { id: 'PRES1' };
@@ -46,7 +46,7 @@ function makeEnv(opts) {
     DriveApp: {
       getFoldersByName: n => ({ hasNext: () => drive.folders.length > 0 && drive.folders[0].name === n, next: () => drive.folders[0] }),
       createFolder: n => { drive.created++; const f = { name: n, getId: () => 'FOLDER1' }; drive.folders.push(f); return f; },
-      getFileById: id => ({ id, addEditor: e => drive.editors.push({ id, email: e }) }),
+      getFileById: id => ({ id, addEditor: e => { if (drive.failShare) throw new Error('cannot share'); drive.editors.push({ id, email: e }); }, setTrashed: t => drive.trashed.push(id) }),
     },
   };
   const ctx = vm.createContext(sandbox);
@@ -209,6 +209,43 @@ console.log('\nTest 5 — any analyst can build a deck; limits and sharing');
   check('the sixth deck in an hour is refused with a clear message and builds nothing', sixth.success === false && /5 decks/.test(sixth.error) && e.inserts.length === before, JSON.stringify(sixth));
   e.who.email = 'someone.else@telus.com';
   check('the limit is per person', e.ctx.createScorecardDeck(refs, '', '').success === true);
+}
+
+console.log('\nTest 5b - one deck at a time, without holding the script lock while it builds');
+{
+  const e = makeEnv(); addAudit(e, 'Agent A', {});
+  const r = e.ctx.createScorecardDeck(refsOf(e), '', '');
+  check('a deck is built', r.success === true);
+  check('the script lock was NOT held while the file was created (audit saves wait on that lock)', e.inserts.length >= 1 && e.inserts.every(x => x.heldLock === false), JSON.stringify(e.inserts.map(x => x.heldLock)));
+  check('and the "busy" flag is cleared when the deck is done', !('sc_busy' in e.cacheStore));
+  const b = makeEnv(); addAudit(b, 'Agent A', {}); b.cacheStore.sc_busy = String(Date.now());
+  const busy = b.ctx.createScorecardDeck(refsOf(b), '', '');
+  check('while the flag is set (a deck is being built) the answer is "try again in a minute", though the script lock is free', busy.success === false && /another scorecard deck/i.test(busy.error) && b.inserts.length === 0);
+  check('...and a refused request does not clear the other build\'s flag', 'sc_busy' in b.cacheStore);
+  const f = makeEnv(); addAudit(f, 'Agent A', {}); f.api.failAll = 'boom';
+  f.ctx.createScorecardDeck(refsOf(f), '', '');
+  check('the flag is cleared after a failure too', !('sc_busy' in f.cacheStore));
+}
+
+console.log('\nTest 5c - a deck that cannot be shared is put in the bin');
+{
+  const e = makeEnv(); addAudit(e, 'Agent A', {}); e.drive.failShare = true;
+  const r = e.ctx.createScorecardDeck(refsOf(e), '', '');
+  check('the analyst is told it failed', r.success === false);
+  check('the deck that was created is binned, not left in Drive with agent data', e.drive.trashed.indexOf('PRES1') !== -1, JSON.stringify(e.drive.trashed));
+  const ok = makeEnv(); addAudit(ok, 'Agent A', {});
+  ok.ctx.createScorecardDeck(refsOf(ok), '', '');
+  check('a deck that was shared is not binned', ok.drive.trashed.length === 0);
+}
+
+console.log('\nTest 5d - the audit count is the audits that are on the slides');
+{
+  const e = makeEnv(); addAudit(e, 'Agent A', {}); addAudit(e, 'Agent A', {}); addAudit(e, '', {});
+  let onCover = null; const orig = e.ctx._ssBuildSlides_;
+  e.ctx._ssBuildSlides_ = function(built, lbl, flt, audits) { onCover = audits; return orig.apply(this, arguments); };
+  const r = e.ctx.createScorecardDeck(refsOf(e), '', '');
+  check('an audit with no Team Member is skipped and not counted', r.success === true && r.audits === 2 && r.skipped === 1, JSON.stringify(r));
+  check('the number handed to the cover slide is the same: the audits on the slides', onCover === 2, String(onCover));
 }
 
 console.log('\nTest 6 — guards: size, one at a time, identity, failures');

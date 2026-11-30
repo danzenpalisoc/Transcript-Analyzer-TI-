@@ -208,10 +208,12 @@ function createScorecardDeck(auditRefs, label, filtersText) {
   // Counted BEFORE the lock and the reads: a try that ends empty or too big used to cost no quota, so one person could keep the
   // lock and the sheets busy for everybody by repeating it.
   if (!_hourlyTake_('sc_try_', email, SCORECARD_TRIES_PER_HOUR)) return { success: false, error: 'Too many scorecard requests in the last hour. Please try again later.' };
-  var lock = LockService.getScriptLock(), locked = false;
+  var took = false;
   try {
-    if (!lock.tryLock(2000)) return { success: false, error: 'Another scorecard deck is being built. Please try again in a minute.' };
-    locked = true;
+    // One deck at a time, WITHOUT holding the script lock while it builds: audit saves wait for that lock for at most 30 seconds, and a
+    // big deck takes minutes, so everyone's "Process Script" was refused with a message about a repair that was not happening.
+    if (!_ssBusyTake_()) return { success: false, error: 'Another scorecard deck is being built. Please try again in a minute.' };
+    took = true;
 
     var prep = _ssPrepare_(v.refs);
     if (!prep.built.cards.length) return { success: false, error: 'None of the selected audits has a usable Team Member, so there is nothing to put on a slide.' };
@@ -223,17 +225,44 @@ function createScorecardDeck(auditRefs, label, filtersText) {
     var working = _ssLoadWhatsWorking_(_ssNewestRefsPerAgent_(prep.rows, SCORECARD_WORKING_PER_AGENT));
     var built = buildAgentCards_(prep.rows, { whatsWorking: working });
     var lbl = _ssClean_(label, 80), flt = _ssClean_(filtersText, 200);
-    var slides = _ssBuildSlides_(built, lbl, flt, prep.rows.length);
+    // The audits that appear on the slides: the ones of an agent with a usable name. (The selection can hold more: an audit with no
+    // Team Member is skipped, and the cover used to count it.)
+    var shownAudits = built.cards.reduce(function(s, c) { return s + (c.audits || 0); }, 0);
+    var slides = _ssBuildSlides_(built, lbl, flt, shownAudits);
     var deck = _ssCreateDeck_('Audit Scorecards' + (lbl ? ' - ' + lbl : '') + (built.range ? ' - ' + built.range : ''), slides);
-    _ssShare_(deck.id, email);
-    Logger.log('createScorecardDeck: ' + built.cards.length + ' agents, ' + prep.rows.length + ' audits, ' + slides.length + ' slides for ' + email + ': ' + deck.url);
-    return { success: true, url: deck.url, agents: built.cards.length, audits: prep.rows.length, slides: slides.length, skipped: built.skipped.length };
+    try { _ssShare_(deck.id, email); }
+    catch (se) {
+      // A deck that cannot be shared is of no use to anyone and holds agent data: put it in the bin instead of leaving it in Drive.
+      try { DriveApp.getFileById(deck.id).setTrashed(true); } catch (te) { Logger.log('createScorecardDeck: could not bin the unshared deck ' + deck.id + ': ' + te); }
+      throw se;
+    }
+    Logger.log('createScorecardDeck: ' + built.cards.length + ' agents, ' + shownAudits + ' audits, ' + slides.length + ' slides for ' + email + ': ' + deck.url);
+    return { success: true, url: deck.url, agents: built.cards.length, audits: shownAudits, slides: slides.length, skipped: built.skipped.length };
   } catch (e) {
     return { success: false, error: _ssFriendlyError_(e) };
   } finally {
-    if (locked) { try { lock.releaseLock(); } catch (x) {} }
+    if (took) _ssBusyRelease_();
   }
 }
+
+// ── One deck at a time ────────────────────────────────────────────────────────
+// A short flag in the cache. The script lock is held only for the instant of checking and setting the flag, never while the deck is
+// built. The flag expires on its own (a build that is killed by the 6-minute limit cannot leave it set for ever). If the cache is
+// unavailable nothing is serialised: building a deck must not depend on it.
+var SCORECARD_BUSY_KEY = 'sc_busy', SCORECARD_BUSY_SECONDS = 330;
+function _ssBusyTake_() {
+  try {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(2000)) return false;
+    try {
+      var cache = CacheService.getScriptCache();
+      if (cache.get(SCORECARD_BUSY_KEY)) return false;
+      cache.put(SCORECARD_BUSY_KEY, String(new Date().getTime()), SCORECARD_BUSY_SECONDS);
+      return true;
+    } finally { try { lock.releaseLock(); } catch (x) {} }
+  } catch (e) { Logger.log('_ssBusyTake_: not serialised: ' + e); return true; }
+}
+function _ssBusyRelease_() { try { CacheService.getScriptCache().remove(SCORECARD_BUSY_KEY); } catch (e) {} }
 
 // READ-ONLY. Shows the card of every agent for the given refs, so the numbers can be compared with the dashboard.
 function previewScorecards(auditRefs) {

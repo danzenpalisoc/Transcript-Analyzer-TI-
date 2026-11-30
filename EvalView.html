@@ -194,6 +194,7 @@ body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background:#F0EBF8;
           </div>
           <button class="ev-survey-btn" onclick="submitSurvey()">Submit Feedback</button>
           <div class="ev-survey-success" id="ev-survey-ok">&#10003; Thank you! Your feedback has been recorded.</div>
+          <div class="ev-survey-success" id="ev-survey-err" role="alert" style="color:#C12335"></div>
         </div>
       </div>
 
@@ -436,10 +437,22 @@ function submitSurvey() {
   var type  = document.getElementById('ev-exp-type').value;
   var notes = document.getElementById('ev-comments').value.trim();
   if (!_starVal) { alert('Please select a star rating.'); return; }
-  // Future: call google.script.run to save survey response
-  document.getElementById('ev-survey-ok').style.display = 'block';
   var surveyBtn = document.querySelector('.ev-survey-btn');
-  if (surveyBtn) surveyBtn.disabled = true;
+  var errEl = document.getElementById('ev-survey-err');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  if (surveyBtn) surveyBtn.disabled = true;   // no second press while the first one is being saved
+  function fail(msg) {
+    if (surveyBtn) surveyBtn.disabled = false;   // nothing was saved, so it can be pressed again
+    if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+  }
+  // "Thank you" is shown only when the server says it was saved. It used to be shown without saving anything.
+  google.script.run
+    .withSuccessHandler(function(r) {
+      if (r && r.success) { document.getElementById('ev-survey-ok').style.display = 'block'; return; }
+      fail((r && r.error) || 'Your feedback could not be saved. Please try again.');
+    })
+    .withFailureHandler(function() { fail('Your feedback could not be saved. Please try again in a moment.'); })
+    .saveEvalSurvey(_auditRef, _starVal, type, notes);
 }
 
 function doSearch() {

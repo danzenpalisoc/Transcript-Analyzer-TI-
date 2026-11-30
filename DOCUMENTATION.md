@@ -186,6 +186,7 @@ Reads FuelIX API credentials from Script Properties at startup. Falls back to de
 | `DASHBOARD_DATA_SHEET` | `'Dashboard_Data'` | Structured analytics data |
 | `AUDIT_LOG_SHEET` | `'Audit_Log'` | Permanent audit archive |
 | `AI_ANALYTICS_SHEET` | `'AI_Analytics'` | AI briefing cache |
+| `EVAL_SURVEY_SHEET` | `'Eval_Survey'` | The rating and comment a team member gives on the evaluation page (`saveEvalSurvey`); created on first use |
 
 ---
 
@@ -1182,7 +1183,7 @@ Every public function (no trailing underscore) in a `.gs` file can be called by 
 
 | Group | Rule | Examples |
 |---|---|---|
-| **Browser** — the pages really call them | Public, **not** admin-gated | `submitTranscript`, `getRosterBySapId`, `sendAuditEmail`, `getDashboardData`, `getEvalViewData`, `generateAndServePDF`, `sendAnalyticsBriefing` (24 in all) |
+| **Browser** — the pages really call them | Public, **not** admin-gated | `submitTranscript`, `getRosterBySapId`, `sendAuditEmail`, `getDashboardData`, `getEvalViewData`, `generateAndServePDF`, `sendAnalyticsBriefing`, `saveEvalSurvey` (25 in all) |
 | **Maintenance** — an admin runs them by hand | Start with `requireAdmin_()` | `repairSheetHeaders`, `backfill*`, `diagnose*`, `test*`, `applyDuplicateAuditRefRenames`, `appendRegistryRow`, `verifyLatestAudit` |
 | **Internal** — only server code calls them | Renamed with a trailing `_`, which Apps Script does not expose to the browser | `callFuelIX_`, `getAllRosterData_`, `lookupBySapId_`, `lookupSapId_`, `lookupVTID_`, `saveCachedResult_`, `updateCachedResult_`, `findCachedResult_`, `getTeamDetailsFromAuditHistory_`, and (code review batch 1) everything that sends mail, writes the shared caches, spends AI quota or returns rosters, addresses or the audit log: `notifyAdmins_`, `writeDashboardCache_`, `readAuditLog_`, `resolveObserver_`, `analyzeTranscript_`, `lookupAgentEmail_`, `logSubmissionError_` and 25 more |
 | **Pure** — only turn arguments into text or HTML | Public and harmless; must not touch a sheet, mail, cache, Drive or the network | `esc`, `cell`, `section`, `build*HTML`, `sanitiseHTMLForPDF`, `htmlToPlainText` |
@@ -1211,6 +1212,13 @@ The screen's TEST toggle (`getObserverInfo`) and the server's TEST decision (`se
 - **How often:** 30 e-mails per person per hour (admins 100); the cache key is hashed.
 - **What:** agent name, SAP ID, interaction id and audit ref come from the saved row first; the observer e-mail is the signed-in caller; form text is reduced to one line (control characters become spaces) so it cannot add a mail header.
 - **Sheets:** `updateDashboardPDFLink_` stores the status (cut to 40 characters) and recipients as text, and accepts only Yes, No or Partially resolved as the analyst's Issue Resolved override.
+- **Who actually got it (registry 192):** `buildAuditRecipients_(formData, rolesOut)` also fills `rolesOut` with `{ role, email, expected }` for the team member, the team leader and ops manager (or the trainer and supervisor for a trainee) and the QA observer. A role is *missing* when it was expected and has no address, or its address was dropped as not a company address (`_missingRoles_`). Missing roles come back as `missingRecipients`. If the **team member** is missing the status is `Partial send` (not `Sent`) and the reply carries `keepOpen: true`, so the page leaves the form open to send again after the address is fixed; a missing leader, manager or QA keeps `Sent` and shows a warning. Quota (`Quota exceeded`) also keeps the form open.
+- **Not twice:** after a complete live send the audit ref is remembered for 10 minutes (`_markEmailed_`, `_recentlyEmailed_`); a second send of the same audit in that time is refused with `alreadySent` and nothing is mailed (an admin can force it with `formData.resend`). Test mode is not counted. If the cache is down nothing is blocked.
+- **Status write:** `updateDashboardPDFLink_` returns `true` when the status was written on the Audit_Log row and `false` when it was not. `sendAuditEmail` tries twice; if both fail the reply carries `statusNotSaved: true` and the page tells the analyst not to send again (a send that went out used to stay "Not Sent" without a word).
+
+### The survey on the evaluation page (`saveEvalSurvey`, registry 192)
+
+The team member's star rating, experience type and comment on EvalView are saved on the `Eval_Survey` sheet (one row each time Submit Feedback is pressed: time, audit ref, rating 1 to 5, type, comment cut at 1,000 characters, and the signed-in address). The audit ref must exist, a person may send 20 an hour (`_surveyRateTake_`), every text is stored as text (a leading `=`, `+`, `-` or `@` gets an apostrophe), and the write is made under the script lock. The page shows "Thank you" only when the server says it was saved, and re-enables the button when it was not. Who may open an evaluation did not change: the team member, QA, training and admins can; the audit ref is the key.
 
 ### Limits, folders and AI replies (code review batch 3)
 

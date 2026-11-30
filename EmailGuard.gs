@@ -76,3 +76,29 @@ function _emailRateTake_(email, isAdmin) {
   }
   return true;
 }
+
+// Feedback on an evaluation: a person may send a limited number an hour, so the Eval_Survey sheet cannot be filled by a loop.
+// If the cache is unavailable the limit is not applied.
+var SURVEY_PER_HOUR = 20;
+function _surveyRateTake_(email) {
+  try {
+    var cache = CacheService.getScriptCache(), key = 'sv_rl_' + _hashKey_(String(email || 'unknown').toLowerCase());
+    var n = parseInt(cache.get(key) || '0', 10) || 0;
+    if (n >= SURVEY_PER_HOUR) return false;
+    cache.put(key, String(n + 1), 3600);
+  } catch (e) { Logger.log('_surveyRateTake_: cache unavailable, limit not applied: ' + e); }
+  return true;
+}
+
+// A double click, or a retry after a reply that never arrived, must not mail everyone twice. For a few minutes after an audit was
+// emailed COMPLETELY, the same audit is not emailed again (an admin can force it with formData.resend). After that a resend is
+// allowed, because an analyst may have a real reason. If the cache is unavailable nothing is blocked.
+var EMAIL_RECENT_SECONDS = 600;
+function _recentlyEmailed_(auditRef) {
+  try { return !!CacheService.getScriptCache().get('em_done_' + _hashKey_(String(auditRef || '').toLowerCase())); }
+  catch (e) { return false; }
+}
+function _markEmailed_(auditRef) {
+  try { CacheService.getScriptCache().put('em_done_' + _hashKey_(String(auditRef || '').toLowerCase()), '1', EMAIL_RECENT_SECONDS); }
+  catch (e) { Logger.log('_markEmailed_: cache unavailable: ' + e); }
+}

@@ -60,6 +60,8 @@ function makeEnv(o) {
 const FORM = o => Object.assign({ auditRef: 'NHA-20261013-0001', participant: 'Maria Santos', sapId: '1234567', interactionId: 'INT-1', analysisType: 'repeats', emailMode: 'live',
   teamLeader: 'TL', opsManager: 'OM', observerName: 'Analyst One' }, o || {});
 const send = (e, f) => e.ctx.sendAuditEmail(f || FORM(), '<div class="report-wrap">report</div>');
+// The same audit is not emailed twice within a few minutes (_recentlyEmailed_), so the limit tests send it again as if it were new.
+const sendNew = (e, f) => { Object.keys(e.store).filter(k => k.indexOf('em_done_') === 0).forEach(k => delete e.store[k]); return send(e, f); };
 
 console.log('\nTest 1 — only an admin, or the analyst who saved the audit, may email it');
 {
@@ -123,21 +125,21 @@ console.log('\nTest 3 — the QA recipient is the signed-in person');
 console.log('\nTest 4 — a limit per person per hour');
 {
   const e = makeEnv({});
-  let ok = 0; for (let i = 0; i < 30; i++) if (send(e).success) ok++;
+  let ok = 0; for (let i = 0; i < 30; i++) if (sendNew(e).success) ok++;
   check('an analyst may send 30 in an hour', ok === 30, String(ok));
-  const r = send(e);
+  const r = sendNew(e);
   check('the 31st is refused with a clear message and sends nothing', r.success === false && /a lot of audit emails/.test(r.error) && e.sent.length === 30, JSON.stringify(r));
   e.who.email = 'other.analyst@telus.com'; e.obs.name = 'Analyst One';
-  check('the limit is per person', send(e).success === true);
+  check('the limit is per person', sendNew(e).success === true);
   const a = makeEnv({ email: 'admin1@telus.com', observerName: 'Admin' });
-  let okA = 0; for (let i = 0; i < 100; i++) if (send(a).success) okA++;
-  check('an admin may send 100', okA === 100 && send(a).success === false);
+  let okA = 0; for (let i = 0; i < 100; i++) if (sendNew(a).success) okA++;
+  check('an admin may send 100', okA === 100 && sendNew(a).success === false);
   const b = makeEnv({ cacheBroken: true });
-  check('if the cache is down the limit is not applied, so real audit emails are not stopped', send(b).success === true && b.logs.some(l => /limit not applied/.test(l)));
+  check('if the cache is down the limit is not applied, so real audit emails are not stopped', sendNew(b).success === true && b.logs.some(l => /limit not applied/.test(l)));
   const long = makeEnv({}); long.who.email = ('a'.repeat(60) + '1@telus.com'); long.obs.name = 'Analyst One';
   const long2 = ('a'.repeat(60) + '2@telus.com');
-  send(long); long.who.email = long2; send(long);
-  check('two long addresses with the same first characters have separate counters', Object.keys(long.store).length === 2, JSON.stringify(Object.keys(long.store)));
+  sendNew(long); long.who.email = long2; sendNew(long);
+  check('two long addresses with the same first characters have separate counters', Object.keys(long.store).filter(k => k.indexOf('em_rl_') === 0).length === 2, JSON.stringify(Object.keys(long.store)));
 }
 
 console.log('\nTest 5 — text from the form is one short line, and the saved audit wins');
