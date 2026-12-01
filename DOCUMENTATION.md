@@ -40,8 +40,8 @@ A Google Apps Script web application that enables TELUS contact center Quality A
 
 | Feature | Description |
 |---|---|
-| SAP ID Lookup | Auto-fills Team Member, Team Leader/Trainer, Operations Manager/Trainer Supervisor, LOB, Locale, VTID and the three email addresses from roster |
-| Email fields | Team Member, Team Leader/Trainer and Operations Manager/Trainer Supervisor email addresses. Auto-filled, editable, and all three required before Submit & Send Email. Typed addresses win over roster lookups in `buildAuditRecipients_`; `resolveLeaderEmails(teamLeader, opsManager)` looks up a leader/manager address by name when the roster row has none |
+| SAP ID Lookup | Auto-fills Team Member, Team Leader/Trainer, O.M./Trainer T.L., LOB, Locale, VTID and the three email addresses from roster |
+| Email fields | Team Member, Team Leader/Trainer and O.M./Trainer T.L. email addresses. Auto-filled, editable, and all three required before Submit & Send Email. Typed addresses win over roster lookups in `buildAuditRecipients_`; `resolveLeaderEmails(teamLeader, opsManager)` looks up a leader/manager address by name when the roster row has none |
 | AI Analysis | FuelIX API (OpenAI-compatible) generates structured HTML evaluation reports |
 | Audit Reference | Auto-generates `NHA-YYYYMMDD-XXXX` unique IDs per evaluation |
 | Caching | Multi-layer caching (CacheService + localStorage) for sub-second loads |

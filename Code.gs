@@ -1844,7 +1844,7 @@ function _cleanEmail_(v) {
   return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(s) ? s : '';
 }
 
-// Called by the page after a SAP lookup, for the Team Leader/Trainer and Operations Manager/Trainer Supervisor names the
+// Called by the page after a SAP lookup, for the Team Leader/Trainer and O.M./Trainer T.L. names the
 // roster gave: their addresses, so the form can fill the two email fields. '' for a name that is blank or not found.
 // Rate limited per user like the other browser-callable lookups.
 function resolveLeaderEmails(teamLeader, opsManager) {

@@ -1782,7 +1782,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
           <input type="text" id="teamLeader" placeholder="Enter Team Leader/Trainer..." onchange="leaderNameChanged('teamLeader')"/>
         </div>
         <div class="form-group">
-          <label for="opsManager">Operations Manager/Trainer Supervisor</label>
+          <label for="opsManager">O.M./Trainer T.L.</label>
           <input type="text" id="opsManager" placeholder="Enter Ops Manager..." onchange="leaderNameChanged('opsManager')"/>
         </div>
         <div class="form-group">
@@ -1814,7 +1814,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
           <div id="teamLeaderEmailStatus" class="field-status" role="status" aria-live="polite"></div>
         </div>
         <div class="form-group">
-          <label for="opsManagerEmail">Operations Manager/Trainer Supervisor Email Address <span class="req">*</span></label>
+          <label for="opsManagerEmail">O.M./Trainer T.L. Email Address <span class="req">*</span></label>
           <input type="email" id="opsManagerEmail" placeholder="name@telus.com" autocomplete="off" inputmode="email"
                  oninput="emailFieldEdited('opsManagerEmail')" onblur="validateEmailField('opsManagerEmail')" aria-describedby="opsManagerEmailStatus"/>
           <div id="opsManagerEmailStatus" class="field-status" role="status" aria-live="polite"></div>
@@ -2545,7 +2545,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   <div class="email-card">
     <div class="spinner"></div>
     <h3>Sending Audit Email</h3>
-    <p>Generating PDF and emailing the Team Member,<br/>Team Leader/Trainer &amp; Operations Manager/Trainer Supervisor&hellip;</p>
+    <p>Generating PDF and emailing the Team Member,<br/>Team Leader/Trainer &amp; O.M./Trainer T.L.&hellip;</p>
   </div>
 </div>
 
@@ -2855,7 +2855,7 @@ function _applyRosterRow(row, ticket) {
 
 // ── The three e-mail address fields ───────────────────────────────────────────
 var EMAIL_FIELDS = ['agentEmail', 'teamLeaderEmail', 'opsManagerEmail'];
-var EMAIL_FIELD_NAMES = { agentEmail: 'Team Member', teamLeaderEmail: 'Team Leader/Trainer', opsManagerEmail: 'Operations Manager/Trainer Supervisor' };
+var EMAIL_FIELD_NAMES = { agentEmail: 'Team Member', teamLeaderEmail: 'Team Leader/Trainer', opsManagerEmail: 'O.M./Trainer T.L.' };
 var _leaderEmailSeq = 0;   // numbers each look-up of the leader's and manager's address, so an older reply cannot fill a newer name's field
 function _isEmail(v) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(v || '').trim()); }
 function _emailStatus(id, kind, msg) {
@@ -2918,7 +2918,7 @@ function _fillLeaderEmails(ticket) {
     })
     .resolveLeaderEmails(needTl ? tl : '', needOm ? om : '');
 }
-// A new name in the Team Leader/Trainer or Operations Manager/Trainer Supervisor box: the address that came from the roster belongs to the
+// A new name in the Team Leader/Trainer or O.M./Trainer T.L. box: the address that came from the roster belongs to the
 // OLD name, so it is dropped and looked up again; an address the analyst typed is kept.
 function leaderNameChanged(which) {
   var id = which + 'Email', el = document.getElementById(id);
@@ -6498,7 +6498,7 @@ function dbUniq(arr){ var seen={}; return arr.filter(function(v){ return v&&!see
 function handleSubmitEmail() {
   var emailCheck = checkEmailFieldsForSend();
   if (!emailCheck.ok) {
-    showError('Please fill in all three email addresses (Team Member, Team Leader/Trainer, and Operations Manager/Trainer Supervisor) before submitting.');
+    showError('Please fill in all three email addresses (Team Member, Team Leader/Trainer, and O.M./Trainer T.L.) before submitting.');
     var firstBad = emailCheck.first ? document.getElementById(emailCheck.first) : null;
     if (firstBad) { try { firstBad.focus(); } catch (e) {} }
     return;

@@ -1,5 +1,5 @@
 /**
- * The Analyzer Form has three email fields: Team Member, Team Leader/Trainer, Operations Manager/Trainer Supervisor.
+ * The Analyzer Form has three email fields: Team Member, Team Leader/Trainer, O.M./Trainer T.L..
  * They are filled from the roster, the analyst can type or correct any of them, and all three are needed to Submit & Send Email.
  *
  * Runs the real page script from index.html in the stub DOM (tests/lib/page-harness.js) with the server reply order under the test's control.
@@ -104,7 +104,7 @@ async function main() {
   check('Process sends teamLeaderEmail and opsManagerEmail', (html.match(/teamLeaderEmail:\s+document\.getElementById\('teamLeaderEmail'\)\.value\.trim\(\)/g) || []).length >= 2);
   check('the draft stores and restores them', /draft\.teamLeaderEmail/.test(html) && /draft\.opsManagerEmail/.test(html) && /draft\.agentEmail/.test(html));
   check('Submit is gated by checkEmailFieldsForSend', /function handleSubmitEmail\(\)\s*\{\s*var emailCheck = checkEmailFieldsForSend\(\)/.test(html));
-  check('labels renamed', />Team Leader\/Trainer</.test(html) && />Operations Manager\/Trainer Supervisor</.test(html));
+  check('labels renamed', html.indexOf('>Team Leader/Trainer<') !== -1 && html.indexOf('>O.M./Trainer T.L.<') !== -1 && html.indexOf('Operations Manager/Trainer Supervisor') === -1);
 
   console.log(check.state.failures ? '\nFAILED' : '\nALL TESTS PASSED');
   process.exit(check.state.failures ? 1 : 0);
