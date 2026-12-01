@@ -256,6 +256,10 @@ body[data-view="home"] #home-view { display: block; }
 .field-status:empty { display: none; }
 .field-status--warn  { color: var(--telus-amber); }
 .field-status--error { color: var(--telus-red); }
+/* The three email fields sit in their own row under the roster fields: three even columns so the long labels wrap to two lines at most,
+   and (on wide screens) every input lines up whatever the label length. */
+.email-row { margin-top: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+@media (min-width: 900px) { .email-row .form-group label { min-height: 2.8em; } }
 .form-group input,
 .form-group select,
 .form-group textarea {
@@ -1774,12 +1778,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
           <input type="text" id="participant" placeholder="Auto-filled from transcript..." oninput="debounceLookupSap()"/>
         </div>
         <div class="form-group">
-          <label for="teamLeader">Team Leader</label>
-          <input type="text" id="teamLeader" placeholder="Enter Team Leader..."/>
+          <label for="teamLeader">Team Leader/Trainer</label>
+          <input type="text" id="teamLeader" placeholder="Enter Team Leader/Trainer..." onchange="leaderNameChanged('teamLeader')"/>
         </div>
         <div class="form-group">
-          <label for="opsManager">Operations Manager</label>
-          <input type="text" id="opsManager" placeholder="Enter Operations Manager..."/>
+          <label for="opsManager">Operations Manager/Trainer Supervisor</label>
+          <input type="text" id="opsManager" placeholder="Enter Ops Manager..." onchange="leaderNameChanged('opsManager')"/>
         </div>
         <div class="form-group">
           <label for="lineOfBusiness">Line of Business</label>
@@ -1793,7 +1797,28 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
           <label for="vtid">VTID</label>
           <input type="text" id="vtid" placeholder="Auto-filled from AT Data GCP..."/>
         </div>
-        <input type="hidden" id="agentEmail" value=""/>
+      </div>
+
+      <!-- Who the audit is emailed to. Filled from the roster; when the roster has no address the analyst types it. All three are needed to send. -->
+      <div class="form-row email-row">
+        <div class="form-group">
+          <label for="agentEmail">Team Member Email Address <span class="req">*</span></label>
+          <input type="email" id="agentEmail" placeholder="name@telus.com" autocomplete="off" inputmode="email"
+                 oninput="emailFieldEdited('agentEmail')" onblur="validateEmailField('agentEmail')" aria-describedby="agentEmailStatus"/>
+          <div id="agentEmailStatus" class="field-status" role="status" aria-live="polite"></div>
+        </div>
+        <div class="form-group">
+          <label for="teamLeaderEmail">Team Leader/Trainer Email Address <span class="req">*</span></label>
+          <input type="email" id="teamLeaderEmail" placeholder="name@telus.com" autocomplete="off" inputmode="email"
+                 oninput="emailFieldEdited('teamLeaderEmail')" onblur="validateEmailField('teamLeaderEmail')" aria-describedby="teamLeaderEmailStatus"/>
+          <div id="teamLeaderEmailStatus" class="field-status" role="status" aria-live="polite"></div>
+        </div>
+        <div class="form-group">
+          <label for="opsManagerEmail">Operations Manager/Trainer Supervisor Email Address <span class="req">*</span></label>
+          <input type="email" id="opsManagerEmail" placeholder="name@telus.com" autocomplete="off" inputmode="email"
+                 oninput="emailFieldEdited('opsManagerEmail')" onblur="validateEmailField('opsManagerEmail')" aria-describedby="opsManagerEmailStatus"/>
+          <div id="opsManagerEmailStatus" class="field-status" role="status" aria-live="polite"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -2520,7 +2545,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   <div class="email-card">
     <div class="spinner"></div>
     <h3>Sending Audit Email</h3>
-    <p>Generating PDF and emailing<br/>Team Leader &amp; Operations Manager&hellip;</p>
+    <p>Generating PDF and emailing the Team Member,<br/>Team Leader/Trainer &amp; Operations Manager/Trainer Supervisor&hellip;</p>
   </div>
 </div>
 
@@ -2632,8 +2657,8 @@ function _parseTranscriptLocally(txt) {
 var _AF_SLOW_FIELDS = [
   { id: 'sapId',          ph: 'Enter 4 to 7-digit SAP ID' },
   { id: 'lineOfBusiness', ph: 'Auto-filled from SAP ID...' },
-  { id: 'teamLeader',     ph: 'Enter Team Leader...' },
-  { id: 'opsManager',     ph: 'Enter Operations Manager...' },
+  { id: 'teamLeader',     ph: 'Enter Team Leader/Trainer...' },
+  { id: 'opsManager',     ph: 'Enter Ops Manager...' },
   { id: 'locale',         ph: 'Auto-filled from SAP ID...' },
   { id: 'vtid',           ph: 'Auto-filled from AT Data GCP...' }
 ];
@@ -2819,18 +2844,110 @@ function _applyRosterRow(row, ticket) {
   document.getElementById('opsManager').value     = row.opsManager     || '';
   document.getElementById('locale').value         = row.locale         || '';
   document.getElementById('vtid').value           = row.vtid           || '';
-  document.getElementById('agentEmail').value     = row.agentEmail     || '';
+  // The three e-mail addresses the audit is sent to. Assigned like the rest ('' for a missing one) so the previous agent's address
+  // can never stay on screen. The leader's and manager's addresses are looked up a moment later when the roster row has none.
+  _setAutoEmail('agentEmail',       row.agentEmail);
+  _setAutoEmail('teamLeaderEmail',  row.teamLeaderEmail);
+  _setAutoEmail('opsManagerEmail',  row.opsManagerEmail);
   _rosterFromLookup = true;
+  _fillLeaderEmails(ticket);
+}
+
+// ── The three e-mail address fields ───────────────────────────────────────────
+var EMAIL_FIELDS = ['agentEmail', 'teamLeaderEmail', 'opsManagerEmail'];
+var EMAIL_FIELD_NAMES = { agentEmail: 'Team Member', teamLeaderEmail: 'Team Leader/Trainer', opsManagerEmail: 'Operations Manager/Trainer Supervisor' };
+var _leaderEmailSeq = 0;   // numbers each look-up of the leader's and manager's address, so an older reply cannot fill a newer name's field
+function _isEmail(v) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(v || '').trim()); }
+function _emailStatus(id, kind, msg) {
+  var el = document.getElementById(id + 'Status');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'field-status' + (kind ? ' field-status--' + kind : '');
+  var input = document.getElementById(id);
+  if (input) { if (kind === 'error') input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); }
+}
+// A value that came from the roster is marked data-auto, so a later change of name may replace it; a value the analyst typed is never
+// replaced.
+function _setAutoEmail(id, value) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.value = value || '';
+  el.setAttribute('data-auto', value ? '1' : '');
+  _emailStatus(id, '', '');
+}
+function emailFieldEdited(id) {
+  var el = document.getElementById(id);
+  if (el) el.setAttribute('data-auto', '');   // typed by the analyst from now on
+  _emailStatus(id, '', '');
+}
+// On leaving a field: a bad address is said so under the field. A blank one is not an error yet (it is needed only to send).
+function validateEmailField(id) {
+  var el = document.getElementById(id);
+  var v = el ? el.value.trim() : '';
+  if (v && !_isEmail(v)) { _emailStatus(id, 'error', 'Enter one valid email address, for example name@telus.com.'); return false; }
+  _emailStatus(id, '', '');
+  return true;
+}
+// Looks up the leader's and manager's address by name when the field is empty. Only a field that is STILL empty, for the SAME name, is
+// filled when the reply arrives: what the analyst typed in the meantime is never overwritten.
+function _fillLeaderEmails(ticket) {
+  var tl = (document.getElementById('teamLeader').value || '').trim(), om = (document.getElementById('opsManager').value || '').trim();
+  var needTl = !!tl && !document.getElementById('teamLeaderEmail').value.trim();
+  var needOm = !!om && !document.getElementById('opsManagerEmail').value.trim();
+  var memberMissing = !document.getElementById('agentEmail').value.trim();
+  if (memberMissing) _emailStatus('agentEmail', 'warn', 'No address found on the roster. Please type it.');
+  if (!needTl && !needOm) return;
+  var seq = ++_leaderEmailSeq;
+  function fill(id, nameId, name, found) {
+    var email = document.getElementById(id), nameEl = document.getElementById(nameId);
+    if (email.value.trim() || nameEl.value.trim() !== name) return;   // typed meanwhile, or the name changed
+    if (found) _setAutoEmail(id, found);
+    else _emailStatus(id, 'warn', 'No address found on the roster. Please type it.');
+  }
+  google.script.run
+    .withSuccessHandler(function(r) {
+      if (seq !== _leaderEmailSeq || _identityStale(ticket)) return;
+      r = r || {};
+      if (needTl) fill('teamLeaderEmail', 'teamLeader', tl, r.teamLeaderEmail);
+      if (needOm) fill('opsManagerEmail', 'opsManager', om, r.opsManagerEmail);
+    })
+    .withFailureHandler(function() {
+      if (seq !== _leaderEmailSeq || _identityStale(ticket)) return;
+      if (needTl && !document.getElementById('teamLeaderEmail').value.trim()) _emailStatus('teamLeaderEmail', 'warn', 'The address could not be looked up. Please type it.');
+      if (needOm && !document.getElementById('opsManagerEmail').value.trim()) _emailStatus('opsManagerEmail', 'warn', 'The address could not be looked up. Please type it.');
+    })
+    .resolveLeaderEmails(needTl ? tl : '', needOm ? om : '');
+}
+// A new name in the Team Leader/Trainer or Operations Manager/Trainer Supervisor box: the address that came from the roster belongs to the
+// OLD name, so it is dropped and looked up again; an address the analyst typed is kept.
+function leaderNameChanged(which) {
+  var id = which + 'Email', el = document.getElementById(id);
+  if (!el) return;
+  if (!el.value.trim() || el.getAttribute('data-auto') === '1') _setAutoEmail(id, '');
+  _fillLeaderEmails();
+}
+// Before sending: all three addresses must be there and look like addresses. Says what is wrong under each field. Returns { ok, first }.
+function checkEmailFieldsForSend() {
+  var first = null;
+  EMAIL_FIELDS.forEach(function(id) {
+    var v = document.getElementById(id).value.trim();
+    if (!v) { _emailStatus(id, 'error', 'Required to send. Type the address of the ' + EMAIL_FIELD_NAMES[id] + '.'); if (!first) first = id; }
+    else if (!_isEmail(v)) { _emailStatus(id, 'error', 'Enter one valid email address, for example name@telus.com.'); if (!first) first = id; }
+    else _emailStatus(id, '', '');
+  });
+  return { ok: !first, first: first };
 }
 
 // Forget everything that belonged to the previously resolved agent. The Team
 // Member name is cleared only if a lookup put it there; a name the analyst typed
 // is theirs.
 function _clearRosterFields() {
-  ['lineOfBusiness','teamLeader','opsManager','locale','vtid','agentEmail'].forEach(function(id) {
+  ['lineOfBusiness','teamLeader','opsManager','locale','vtid','agentEmail','teamLeaderEmail','opsManagerEmail'].forEach(function(id) {
     var el = document.getElementById(id);
-    if (el) el.value = '';
+    if (el) { el.value = ''; if (el.getAttribute('data-auto')) el.setAttribute('data-auto', ''); }
   });
+  EMAIL_FIELDS.forEach(function(id) { _emailStatus(id, '', ''); });
+  _leaderEmailSeq++;   // an address still being looked up belongs to the agent who was just cleared
   if (_sapResolvedParticipant) {
     var p = document.getElementById('participant');
     if (p) p.value = '';
@@ -2914,12 +3031,11 @@ function _runSapLookup() {
 
   // Everything on screen that came from the PREVIOUS agent goes now, before the
   // reply, so a lookup that fails, finds nothing or never replies leaves blanks
-  // rather than another person's details. agentEmail is hidden, so a leftover
-  // one is invisible to the analyst and sends this evaluation to the wrong
-  // inbox. Blank is recoverable; wrong is not. _applyRosterRow refills on a hit.
+  // rather than another person's details. A leftover e-mail address sends this
+  // evaluation to the wrong inbox. Blank is recoverable; wrong is not.
+  // _applyRosterRow refills on a hit.
   if (_rosterFromLookup) _clearRosterFields();
-  var _ae = document.getElementById('agentEmail');
-  if (_ae) _ae.value = '';
+  EMAIL_FIELDS.forEach(function(id) { var e = document.getElementById(id); if (e) { e.value = ''; e.setAttribute('data-auto', ''); } _emailStatus(id, '', ''); });
 
   // ── Check localStorage cache first (instant, no server call) ────────────
   var sapCache = lsGet(LS_SAP_KEY, LS_SAP_AGE) || {};
@@ -2994,6 +3110,9 @@ function saveAsDraft(btn) {
     lineOfBusiness: document.getElementById('lineOfBusiness').value,
     locale:         document.getElementById('locale').value,
     vtid:           document.getElementById('vtid').value,
+    agentEmail:     document.getElementById('agentEmail').value,
+    teamLeaderEmail: document.getElementById('teamLeaderEmail').value,
+    opsManagerEmail: document.getElementById('opsManagerEmail').value,
     startTime:      document.getElementById('startTime').value,
     customerBAN:    document.getElementById('customerBAN').value,
     interactionId:  document.getElementById('interactionId').value,
@@ -3046,6 +3165,9 @@ function restoreDraftIfAvailable() {
     setVal('lineOfBusiness', draft.lineOfBusiness);
     setVal('locale',         draft.locale);
     setVal('vtid',           draft.vtid);
+    setVal('agentEmail',     draft.agentEmail);
+    setVal('teamLeaderEmail', draft.teamLeaderEmail);
+    setVal('opsManagerEmail', draft.opsManagerEmail);
     setVal('startTime',      draft.startTime);
     setVal('customerBAN',    draft.customerBAN);
     setVal('interactionId',  draft.interactionId);
@@ -3122,14 +3244,15 @@ function clearAllFields() {
   _rosterFromLookup = false;
   _setSapStatus('', '');
 
-  // Team member fields. agentEmail is included deliberately: it is a HIDDEN
-  // input, so a value left over from the previous audit is invisible to the
-  // analyst and would send this agent's evaluation to the previous agent.
-  ['sapId','participant','teamLeader','opsManager','lineOfBusiness','locale','vtid','agentEmail']
+  // Team member fields, with the three e-mail addresses: a value left over from the previous audit
+  // would send this agent's evaluation to the previous agent.
+  ['sapId','participant','teamLeader','opsManager','lineOfBusiness','locale','vtid','agentEmail','teamLeaderEmail','opsManagerEmail']
     .forEach(function(id) {
       var el = document.getElementById(id);
-      if (el) el.value = '';
+      if (el) { el.value = ''; if (el.getAttribute('data-auto')) el.setAttribute('data-auto', ''); }
     });
+  EMAIL_FIELDS.forEach(function(id) { _emailStatus(id, '', ''); });
+  _leaderEmailSeq++;
 
   // Reset applied output and alerts
   document.getElementById('applied-section').classList.remove('visible');
@@ -3137,7 +3260,7 @@ function clearAllFields() {
   hideError();
 
   // Reset lock state if previously locked
-  ['sapId','participant','teamLeader','opsManager','lineOfBusiness','locale','vtid',
+  ['sapId','participant','teamLeader','opsManager','lineOfBusiness','locale','vtid','agentEmail','teamLeaderEmail','opsManagerEmail',
    'startTime','customerBAN','interactionId','direction','duration','transcript']
     .forEach(function(id) {
       var el = document.getElementById(id);
@@ -3319,6 +3442,8 @@ function handleSubmit() {
     analysisType:   document.querySelector('input[name="analysisType"]:checked').value,
     transcript:     document.getElementById('transcript').value.trim(),
     agentEmail:        document.getElementById('agentEmail').value.trim(),
+    teamLeaderEmail:   document.getElementById('teamLeaderEmail').value.trim(),
+    opsManagerEmail:   document.getElementById('opsManagerEmail').value.trim(),
     translateToEnglish: document.getElementById('translate-toggle').checked,
     observerName:      _currentObserver.name || _currentObserver.email || '',
     observerEmail:     _currentObserver.email || '',
@@ -6371,10 +6496,11 @@ function dbUniq(arr){ var seen={}; return arr.filter(function(v){ return v&&!see
 
 // ── Submit & Email ────────────────────────────────────────────────────────────
 function handleSubmitEmail() {
-  var teamLeader = document.getElementById('teamLeader').value.trim();
-  var opsManager = document.getElementById('opsManager').value.trim();
-  if (!teamLeader && !opsManager) {
-    showError('Please enter a Team Leader and/or Operations Manager name before submitting.');
+  var emailCheck = checkEmailFieldsForSend();
+  if (!emailCheck.ok) {
+    showError('Please fill in all three email addresses (Team Member, Team Leader/Trainer, and Operations Manager/Trainer Supervisor) before submitting.');
+    var firstBad = emailCheck.first ? document.getElementById(emailCheck.first) : null;
+    if (firstBad) { try { firstBad.focus(); } catch (e) {} }
     return;
   }
   if (!_lastHTML) {
@@ -6445,7 +6571,7 @@ function handleSubmitEmail() {
 function lockFormAfterSubmit(auditRef) {
   // Disable all form inputs and buttons
   var fields = ['sapId','participant','teamLeader','opsManager','lineOfBusiness',
-                'locale','vtid','startTime','customerBAN','interactionId','direction',
+                'locale','vtid','agentEmail','teamLeaderEmail','opsManagerEmail','startTime','customerBAN','interactionId','direction',
                 'duration','transcript'];
   fields.forEach(function(id) {
     var el = document.getElementById(id);
@@ -6500,6 +6626,8 @@ function getFormData() {
     observerName:   _currentObserver.name || _currentObserver.email || '',
     observerEmail:  _currentObserver.email || '',
     agentEmail:     document.getElementById('agentEmail').value.trim(),
+    teamLeaderEmail: document.getElementById('teamLeaderEmail').value.trim(),
+    opsManagerEmail: document.getElementById('opsManagerEmail').value.trim(),
     selectedLOB:    _selectedLOB || ''
   };
 }

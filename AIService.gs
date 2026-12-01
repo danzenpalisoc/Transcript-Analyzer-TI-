@@ -621,7 +621,9 @@ function lookupBySapId_(sapId) {
       opsManager:     trainerInfo ? trainerInfo.supervisorName : '',
       locale:         '',
       vtid:           lookupVTID_(targetStr),
-      agentEmail:     traineeInfo.username ? traineeInfo.username + '@telus.com' : ''
+      agentEmail:     traineeInfo.username ? traineeInfo.username + '@telus.com' : '',
+      teamLeaderEmail: trainerInfo ? (trainerInfo.trainerEmail || '')    : '',
+      opsManagerEmail: trainerInfo ? (trainerInfo.supervisorEmail || '') : ''
     };
   }
 

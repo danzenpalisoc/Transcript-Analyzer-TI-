@@ -25,6 +25,8 @@ const check = makeCheck();
 
 const SRC = [
   extractFunction(code, 'buildAuditRecipients_'),
+  extractFunction(code, '_cleanEmail_'),
+  extractFunction(code, 'resolveLeaderEmails'),
   extractFunction(code, '_agentEmailForSap_'),
   extractFunction(code, 'lookupAgentEmail_'),
   extractFunction(code, 'resolveEmail_'),
@@ -37,7 +39,7 @@ const SRC = [
 function sandbox(extra, override) {
   const logs = [];
   const ctx = vm.createContext(Object.assign({
-    Logger: { log: m => logs.push(String(m)) }, JSON, Error, Array, String, Object,
+    Logger: { log: m => logs.push(String(m)) }, Session: { getActiveUser: () => ({ getEmail: () => 'analyst@telus.com' }) }, _hourlyTake_: () => true, JSON, Error, Array, String, Object,
     ROSTER_COL_SAP_ID: 0, QA_ROLE: 'QA',
     getTraineeInfo_: () => null, getTrainerInfo_: () => null, lookupSapId_: () => '',
     getRecipientsFromRoster_: () => [],
@@ -131,6 +133,65 @@ console.log('\nTest 6 — rolesOut says who was found and who was not (so a part
   ctx.buildAuditRecipients_({ participant: 'Maria Cruz', sapId: '1234567', teamLeader: '', opsManager: '', observerName: '', observerEmail: '' }, none);
   check('a leader the form does not name, and no observer, are not expected', !none.find(x => x.role === 'Team leader').expected && !none.find(x => x.role === 'Ops manager').expected && !none.find(x => x.role === 'QA').expected);
   check('without rolesOut nothing changes', Array.isArray(ctx.buildAuditRecipients_({ participant: 'Maria Cruz', sapId: '1234567' })));
+}
+
+console.log('\nTest 7 — the three addresses typed on the form win over every roster lookup');
+{
+  const ctx = sandbox({ _findRosterRow_: () => ({ row: [], email: 'roster-agent@telus.com' }) },
+    { lookupAgentEmail_: () => 'name-agent@telus.com', resolveEmail_: () => 'roster-leader@telus.com' });
+  const roles = [];
+  const r = ctx.buildAuditRecipients_({ participant: 'Maria Cruz', sapId: '1234567', teamLeader: 'Avery Collins', opsManager: 'Jordan Pierce',
+    agentEmail: 'typed-agent@telus.com', teamLeaderEmail: 'typed-tl@telus.com', opsManagerEmail: 'typed-om@telus.com' }, roles);
+  check('typed addresses are used', r.join() === 'typed-agent@telus.com,typed-tl@telus.com,typed-om@telus.com', r.join());
+  check('no roster address is added on top', r.indexOf('roster-agent@telus.com') === -1 && r.indexOf('roster-leader@telus.com') === -1);
+  const by = n => roles.find(x => x.role === n);
+  check('roles show the typed addresses', by('Team member').email === 'typed-agent@telus.com' && by('Team leader').email === 'typed-tl@telus.com' && by('Ops manager').email === 'typed-om@telus.com');
+}
+
+console.log('\nTest 8 — a blank or invalid typed address falls back to the roster; a list of addresses is not half-used');
+{
+  const ctx = sandbox({ _findRosterRow_: () => ({ row: [], email: 'roster-agent@telus.com' }) },
+    { lookupAgentEmail_: () => '', resolveEmail_: n => (n === 'Avery Collins' ? 'roster-tl@telus.com' : 'roster-om@telus.com') });
+  const r = ctx.buildAuditRecipients_({ participant: 'Maria Cruz', sapId: '1234567', teamLeader: 'Avery Collins', opsManager: 'Jordan Pierce',
+    agentEmail: '  ', teamLeaderEmail: 'not an email', opsManagerEmail: 'a@telus.com,b@telus.com' });
+  check('fallback to roster for all three', r.join() === 'roster-agent@telus.com,roster-tl@telus.com,roster-om@telus.com', r.join());
+}
+
+console.log('\nTest 9 — a typed leader address is expected even when no leader name was typed');
+{
+  const ctx = sandbox({ _findRosterRow_: () => ({ row: [], email: 'a@telus.com' }) }, { lookupAgentEmail_: () => '', resolveEmail_: () => '' });
+  const roles = [];
+  ctx.buildAuditRecipients_({ participant: 'Maria Cruz', sapId: '1234567', teamLeader: '', opsManager: '', teamLeaderEmail: 'tl@telus.com' }, roles);
+  const by = n => roles.find(x => x.role === n);
+  check('team leader is expected and found', by('Team leader').expected === true && by('Team leader').email === 'tl@telus.com');
+  check('ops manager is not expected', by('Ops manager').expected === false);
+}
+
+console.log('\nTest 10 — a trainee: typed addresses win, trainer lookup is the fallback');
+{
+  const trainee = { username: 'trainee1', facilitator: 'Fay', agentName: 'T One' };
+  const trainer = { trainerEmail: 'trainer@telus.com', supervisorEmail: 'sup@telus.com' };
+  const ctx = sandbox({ getTraineeInfo_: () => trainee, getTrainerInfo_: () => trainer }, { lookupAgentEmail_: () => '', resolveEmail_: () => '' });
+  const a = ctx.buildAuditRecipients_({ participant: 'T One', sapId: '777', agentEmail: '', teamLeaderEmail: '', opsManagerEmail: '' });
+  check('no typed: roster values', a.join() === 'trainee1@telus.com,trainer@telus.com,sup@telus.com', a.join());
+  const b = ctx.buildAuditRecipients_({ participant: 'T One', sapId: '777', agentEmail: 'me@telus.com', teamLeaderEmail: 'tl2@telus.com', opsManagerEmail: 'om2@telus.com' });
+  check('typed: form values', b.join() === 'me@telus.com,tl2@telus.com,om2@telus.com', b.join());
+}
+
+console.log('\nTest 11 — resolveLeaderEmails: fills what the roster knows, blank otherwise, limited per user');
+{
+  let allow = true;
+  const ctx = sandbox({ _findRosterRow_: () => null }, { resolveEmail_: n => ({ 'Avery Collins': 'avery@telus.com', 'Bad Person': 'nope' })[n] || '' });
+  ctx._hourlyTake_ = () => allow;
+  const r = ctx.resolveLeaderEmails('Avery Collins', 'Unknown Name');
+  check('found leader filled, unknown manager blank', r.teamLeaderEmail === 'avery@telus.com' && r.opsManagerEmail === '', JSON.stringify(r));
+  const bad = ctx.resolveLeaderEmails('Bad Person', '');
+  check('an invalid resolved value is dropped', bad.teamLeaderEmail === '' && bad.opsManagerEmail === '', JSON.stringify(bad));
+  const blank = ctx.resolveLeaderEmails('', '');
+  check('blank names give blanks', blank.teamLeaderEmail === '' && blank.opsManagerEmail === '');
+  allow = false;
+  const lim = ctx.resolveLeaderEmails('Avery Collins', '');
+  check('over the limit gives blanks', lim.teamLeaderEmail === '', JSON.stringify(lim));
 }
 
 console.log(check.state.failures ? '\nFAILED' : '\nALL TESTS PASSED');

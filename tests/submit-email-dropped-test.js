@@ -21,6 +21,7 @@ function run(reply) {
     'btn-submit': { disabled: false }, 'email-overlay': { classList: { add() {}, remove() {} } }
   };
   const sandbox = {
+    checkEmailFieldsForSend: () => ({ ok: true, first: null }),
     document: { getElementById: id => els[id] || { value: '', classList: { add() {}, remove() {} } } },
     _lastHTML: '<div></div>', _emailMode: 'live', _currentAuditRef: 'NHA-1',
     getFormData: () => ({ auditRef: 'NHA-1' }), getEffectiveHTML: () => '<div></div>',

@@ -1756,12 +1756,18 @@ function buildAuditRecipients_(formData, rolesOut) {
   var resolvedSapId = sapId || (agentName ? lookupSapId_(agentName) : '');
   var traineeInfo = getTraineeInfo_(resolvedSapId);
   var teamMemberEmail, recipientB, recipientC;
+  // The three addresses on the form. The page fills them from the roster, and the analyst may type or correct any of them.
+  // What is on the form is what the analyst saw and approved, so it wins over every roster lookup below; the lookups are only
+  // the fallback for a caller that sends none (an old page, a draft).
+  var typedMember = _cleanEmail_(formData.agentEmail);
+  var typedLeader = _cleanEmail_(formData.teamLeaderEmail);
+  var typedOps    = _cleanEmail_(formData.opsManagerEmail);
 
   if (traineeInfo) {
     // Trainee — all info comes from trainee roster + trainer lookup.
     // No need to touch the regular agent roster at all.
-    teamMemberEmail = traineeInfo.username ? traineeInfo.username + '@telus.com'
-                    : (formData.agentEmail || '').trim();
+    teamMemberEmail = typedMember
+                    || (traineeInfo.username ? traineeInfo.username + '@telus.com' : '');
     if (!teamMemberEmail) {
       Logger.log('buildAuditRecipients_ [trainee WARNING]: no email for ' + agentName +
                  ' (SAP ' + resolvedSapId + ') — username field is blank in trainee roster.' +
@@ -1774,8 +1780,8 @@ function buildAuditRecipients_(formData, rolesOut) {
                  '" not found in Trainer Lookup. Trainer and Supervisor will NOT receive the audit email.' +
                  ' Check spelling in trainee roster vs trainer lookup sheet.');
     }
-    recipientB = trainerInfo ? trainerInfo.trainerEmail    : '';
-    recipientC = trainerInfo ? trainerInfo.supervisorEmail : '';
+    recipientB = typedLeader || (trainerInfo ? trainerInfo.trainerEmail    : '');
+    recipientC = typedOps    || (trainerInfo ? trainerInfo.supervisorEmail : '');
     Logger.log('buildAuditRecipients_ [trainee]: ' + agentName +
                ' | facilitator=' + traineeInfo.facilitator +
                ' | trainer='    + recipientB +
@@ -1787,12 +1793,12 @@ function buildAuditRecipients_(formData, rolesOut) {
     // other's evaluation. Order: the roster row for the SAP ID, then the address
     // the SAP lookup showed the analyst, then the name — which only resolves
     // when exactly one person has it (see _getAgentEmailMap).
-    teamMemberEmail = _agentEmailForSap_(sapId)
-                    || (formData.agentEmail || '').trim()
+    teamMemberEmail = typedMember
+                    || _agentEmailForSap_(sapId)
                     || lookupAgentEmail_(agentName)
                     || resolveEmail_(agentName);
-    recipientB = resolveEmail_(formData.teamLeader || '');
-    recipientC = resolveEmail_(formData.opsManager || '');
+    recipientB = typedLeader || resolveEmail_(formData.teamLeader || '');
+    recipientC = typedOps    || resolveEmail_(formData.opsManager || '');
     Logger.log('buildAuditRecipients_ [tenured]: ' + agentName +
                ' | TL=' + recipientB + ' | OM=' + recipientC);
   }
@@ -1823,12 +1829,34 @@ function buildAuditRecipients_(formData, rolesOut) {
       rolesOut.push({ role: 'Trainer', email: ok(recipientB), expected: true });
       rolesOut.push({ role: 'Trainer supervisor', email: ok(recipientC), expected: true });
     } else {
-      rolesOut.push({ role: 'Team leader', email: ok(recipientB), expected: !!(formData.teamLeader || '').trim() });
-      rolesOut.push({ role: 'Ops manager', email: ok(recipientC), expected: !!(formData.opsManager || '').trim() });
+      rolesOut.push({ role: 'Team leader', email: ok(recipientB), expected: !!((formData.teamLeader || '').trim() || typedLeader) });
+      rolesOut.push({ role: 'Ops manager', email: ok(recipientC), expected: !!((formData.opsManager || '').trim() || typedOps) });
     }
     rolesOut.push({ role: 'QA', email: ok(qaEmail), expected: !!(observerName || (formData.observerEmail || '').trim()) });
   }
   return list;
+}
+
+// One address typed or auto-filled on the form: trimmed, and '' unless it is exactly one valid address (a list such as
+// "a@x.com, b@x.com" is rejected, not half-used).
+function _cleanEmail_(v) {
+  var s = String(v == null ? '' : v).trim();
+  return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(s) ? s : '';
+}
+
+// Called by the page after a SAP lookup, for the Team Leader/Trainer and Operations Manager/Trainer Supervisor names the
+// roster gave: their addresses, so the form can fill the two email fields. '' for a name that is blank or not found.
+// Rate limited per user like the other browser-callable lookups.
+function resolveLeaderEmails(teamLeader, opsManager) {
+  var out = { teamLeaderEmail: '', opsManagerEmail: '' };
+  var caller = '';
+  try { caller = String(Session.getActiveUser().getEmail() || '').toLowerCase(); } catch (e) {}
+  if (!_hourlyTake_('le_try_', caller || 'anon', 300)) return out;
+  var tl = String(teamLeader || '').trim().slice(0, 120);
+  var om = String(opsManager || '').trim().slice(0, 120);
+  try { if (tl) out.teamLeaderEmail = _cleanEmail_(resolveEmail_(tl)); } catch (e1) { Logger.log('resolveLeaderEmails TL: ' + e1); }
+  try { if (om) out.opsManagerEmail = _cleanEmail_(resolveEmail_(om)); } catch (e2) { Logger.log('resolveLeaderEmails OM: ' + e2); }
+  return out;
 }
 
 // The roles that should have got this audit and did not: no address found, or the address was dropped because it is not a

@@ -18,12 +18,15 @@ function load(htmlPath, opts) {
   const script = blocks.sort((a, b) => b.length - a.length)[0];
 
   function makeEl(id) {
+    const attrs = {};
     return {
       id, value: '', textContent: '', innerHTML: '', className: '', style: {}, hidden: false,
       disabled: false, checked: false, options: [], selectedIndex: -1,
       classList: { add(){}, remove(){}, toggle(){}, contains(){ return false; } },
-      addEventListener(){}, removeEventListener(){}, setAttribute(){}, removeAttribute(){},
-      getAttribute(){ return null; }, appendChild(){}, removeChild(){}, remove(){},
+      addEventListener(){}, removeEventListener(){},
+      setAttribute(k, v){ attrs[k] = String(v); }, removeAttribute(k){ delete attrs[k]; },
+      hasAttribute(k){ return k in attrs; }, getAttribute(k){ return k in attrs ? attrs[k] : null; },
+      appendChild(){}, removeChild(){}, remove(){},
       insertAdjacentElement(){}, querySelector(){ return null; }, querySelectorAll(){ return []; },
       focus(){}, click(){},
     };

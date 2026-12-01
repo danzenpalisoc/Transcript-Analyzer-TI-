@@ -2165,6 +2165,17 @@ function createActionRegistry() {
       'Code.gs, Config.gs, EmailGuard.gs, index.html, EvalView.html, ScorecardMetrics.gs, ScorecardLayout.gs, ScorecardSlides.gs, DOCUMENTATION.md, CreateActionRegistry.gs, tests/email-delivery-honesty-test.js (new), tests/dashboard-fresh-test.js (new), tests/eval-survey-test.js (new), tests/scorecard-review-fixes-test.js (new), tests/submit-email-dropped-test.js, tests/audit-recipient-test.js, tests/scorecard-slides-test.js, tests/email-relay-test.js, tests/access-control-test.js',
       'Danzen',
       'Partly done'
+    ],
+    [
+      '193',
+      '2026-12-02',
+      'Feature',
+      'NH + TI',
+      'Many complaints that audited Team Members do not receive their audit. The admin asked for three new fields on the Analyzer Form (Team Member Email Address, Team Leader/Trainer Email Address, Operations Manager/Trainer Supervisor Email Address), filled automatically and editable by the analyst, and for the fields Team Leader and Operations Manager to be renamed Team Leader/Trainer and Operations Manager/Trainer Supervisor. The admin decided that all three addresses are required before Submit & Send Email.',
+      'DONE in code, with tests (not yet pushed). The SAP lookup fills the three addresses from the roster (for a trainee, the trainer and the trainer supervisor from the trainer lookup); when the roster has the leader or manager name but no address, the page asks the new resolveLeaderEmails for it and fills the field only if it is still empty and still for the same name, so nothing the analyst typed is overwritten; a field with no address says so under it. Changing the SAP ID clears all three; changing the leader or manager name drops an address that came from the roster for the old name but keeps one the analyst typed. Submit & Send Email is blocked until all three are present and each is exactly one valid address, with the reason under each field and the first bad field focused. buildAuditRecipients_ uses the typed addresses first (the analyst saw and approved them) and the roster lookups only as a fallback; a typed leader or manager address makes that role expected, so a send that misses it is reported as partial. The three addresses are also kept in a saved draft. The dashboard filters and column headings still say Team Leader and Operations Manager on purpose. CHECKED. New tests/email-fields-test.js (page behaviour with a fake server whose replies arrive in a chosen order); tests/audit-recipient-test.js, tests/submit-email-dropped-test.js, tests/sap-lookup-feedback-test.js, tests/access-control-test.js and tests/lib/page-harness.js extended; whole suite passes (63 files); 6 mutation checks caught. NOT done, and to know: because all three are required, an audit for an agent who has no Operations Manager or Supervisor cannot be sent until some address is typed; a company-domain filter (EmailGuard) still drops addresses outside ADMIN_EMAIL_DOMAINS and EMAIL_EXTRA_DOMAINS, so koodomobile.com and gapps.telus.com addresses need the Script Property EMAIL_EXTRA_DOMAINS to be set by the admin; not tried in a live deployment yet.',
+      'Code.gs, AIService.gs, index.html, DOCUMENTATION.md, CreateActionRegistry.gs, tests/email-fields-test.js (new), tests/audit-recipient-test.js, tests/submit-email-dropped-test.js, tests/sap-lookup-feedback-test.js, tests/access-control-test.js, tests/lib/page-harness.js',
+      'Danzen',
+      'Partly done'
     ]
   ];
 

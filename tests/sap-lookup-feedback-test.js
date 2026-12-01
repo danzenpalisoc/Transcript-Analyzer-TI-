@@ -146,7 +146,7 @@ async function main() {
   reset();
   localStorage.setItem('nh_sap_cache_v1', JSON.stringify({ savedAt: Date.now(), data: { '243141': AGENT } }));
   await type('243141');
-  check('no server call', pending.length === 0, 'pending=' + pending.length);
+  check('no roster lookup call (only the leader addresses may be fetched by name)', pending.every(function(p) { return p.method === 'resolveLeaderEmails'; }), 'pending=' + pending.map(function(p) { return p.method; }).join());
   check('form filled from cache', field('participant') === 'Real Person', field('participant'));
 
   console.log('\nTest 9 — a stale reply must not touch the status');
