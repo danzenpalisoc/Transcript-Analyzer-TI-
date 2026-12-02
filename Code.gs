@@ -3420,6 +3420,36 @@ function getObserverInfo() {
 }
 function getAuditLogData()            { return readAuditLog_(); }
 
+// The signed-in caller's address, lower case, or ''.
+function sessionEmail_() {
+  var e = '';
+  try { e = Session.getActiveUser().getEmail() || ''; } catch (x) {}
+  return String(e).toLowerCase().trim();
+}
+
+// Who saved the audit under this reference and whether the CALLER may email it (the same rule sendAuditEmail enforces).
+// null when the row cannot be read; the page then says nothing extra and sendAuditEmail still decides.
+// { observerName, submittedAt, owned, isAdmin, canEmail }
+function cachedAuditAccess_(auditRef) {
+  try {
+    var ref = String(auditRef || '').trim();
+    var rows = readAuditLog_().filter(function(r) { return String(r['Audit Ref'] || '').trim() === ref; });
+    if (rows.length !== 1) return null;                  // none, or a shared reference: sendAuditEmail refuses those itself
+    var row = rows[0], obs = {};
+    try { obs = resolveObserver_() || {}; } catch (oe) {}
+    var admin = isAdminCaller_(), owned = _callerOwnsAudit_(row, obs, sessionEmail_());
+    var when = '';
+    try {
+      var d = new Date(row['Submitted At']);
+      when = isNaN(d.getTime()) ? String(row['Submitted At'] || '') : Utilities.formatDate(d, Session.getScriptTimeZone(), 'MMM d, yyyy');
+    } catch (de) { when = String(row['Submitted At'] || ''); }
+    return { observerName: String(row['Observer Name'] || ''), submittedAt: when, owned: owned, isAdmin: admin, canEmail: admin || owned };
+  } catch (e) {
+    Logger.log('cachedAuditAccess_: ' + e);
+    return null;
+  }
+}
+
 // ── Generate unique Audit Reference Number: <PREFIX>-YYYYMMDD-XXXX ──────────────
 // Uses PropertiesService to persist today's counter — avoids scanning the full
 // sheet. PropertiesService has no expiry, unlike CacheService (hard 6-hour cap
@@ -4142,7 +4172,8 @@ function writeAuditRecords_(spreadsheet, formData, f) {
   try {
     var logSheet = getOrCreateSheet(spreadsheet, AUDIT_LOG_SHEET);
     ensureHeaders(logSheet, AUDIT_LOG_HEADERS);
-    if (!recovering || !_sheetHasRef_(logSheet, auditRef)) appendRow(logSheet, [
+    var _hasObsEmailCol = ensureTrailingHeader_(logSheet, AUDIT_LOG_HEADERS);   // sheets made before 'Observer Email' get the header now
+    var _logRow = [
       auditRef, now, interactionId,
       formData.sapId || '', participant,
       formData.teamLeader || '', formData.opsManager || '',
@@ -4151,8 +4182,11 @@ function writeAuditRecords_(spreadsheet, formData, f) {
       observerName, analysisLabel,
       direction, duration,
       repeatPct || '', issueResolved || '', transferOccurred || '',
-      'Not Sent', '', formData.agentEmail || ''
-    ]);
+      'Not Sent', '', formData.agentEmail || '',
+      sessionEmail_()    // who saved it: ownership is decided by this, not by the name above (a Users-sheet rename must not lock the analyst out)
+    ];
+    if (!_hasObsEmailCol) _logRow.pop();   // a sheet in some other layout: never write under a column that has no such header
+    if (!recovering || !_sheetHasRef_(logSheet, auditRef)) appendRow(logSheet, _logRow);
     invalidateAuditLogCache_(); // bust cache so next read is fresh
   } catch(le) {
     Logger.log('Audit_Log write error (non-fatal): ' + le);
@@ -4247,13 +4281,17 @@ function submitTranscript(formData) {
         var cachedRef = findAuditRefForInteraction_(interactionId, analysisType, formData.sapId);
         if (cachedRef) {
           Logger.log('Returning cached result for: ' + interactionId);
+          // The cache is shared by every analyst: the report on screen may be another analyst's saved audit. Say whose it is and
+          // whether THIS caller may email it, so the page can tell them now instead of after they fill in the form.
+          var _access = cachedAuditAccess_(cachedRef);
           return {
             success:      true,
             html:         sharedCSS() + fixBadgeClasses(cached),
             sheetUrl:     spreadsheet.getUrl(),
             fromCache:    true,
             auditRef:     cachedRef,
-            observerName: (formData.observerName || '')
+            observerName: (_access && _access.observerName) || (formData.observerName || ''),
+            access:       _access
           };
         }
         // The report is cached but no Audit_Log row exists for this agent: an earlier attempt

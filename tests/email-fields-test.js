@@ -103,7 +103,7 @@ async function main() {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   check('Process sends teamLeaderEmail and opsManagerEmail', (html.match(/teamLeaderEmail:\s+document\.getElementById\('teamLeaderEmail'\)\.value\.trim\(\)/g) || []).length >= 2);
   check('the draft stores and restores them', /draft\.teamLeaderEmail/.test(html) && /draft\.opsManagerEmail/.test(html) && /draft\.agentEmail/.test(html));
-  check('Submit is gated by checkEmailFieldsForSend', /function handleSubmitEmail\(\)\s*\{\s*var emailCheck = checkEmailFieldsForSend\(\)/.test(html));
+  check('Submit is gated by checkEmailFieldsForSend', /function handleSubmitEmail\(resend\)\s*\{[\s\S]{0,260}var emailCheck = checkEmailFieldsForSend\(\)/.test(html));
   check('labels renamed', html.indexOf('>Team Leader/Trainer<') !== -1 && html.indexOf('>O.M./Trainer T.L.<') !== -1 && html.indexOf('Operations Manager/Trainer Supervisor') === -1);
 
   console.log(check.state.failures ? '\nFAILED' : '\nALL TESTS PASSED');

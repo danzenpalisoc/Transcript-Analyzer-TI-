@@ -248,6 +248,7 @@ var AUDIT_LOG_HEADERS = [
   'Team Leader', 'Operations Manager', 'Line of Business', 'Locale', 'VTID',
   'Observer Name', 'Analysis Type', 'Direction', 'Duration',
   'Repeat Projection %', 'Issue Resolved', 'Transfer Occurred',
-  'Email Status', 'Recipients', 'Agent Email'
+  'Email Status', 'Recipients', 'Agent Email',
+  'Observer Email'   // the signed-in address of the analyst who saved the audit: who may email it (EmailGuard _callerOwnsAudit_)
 ];
 

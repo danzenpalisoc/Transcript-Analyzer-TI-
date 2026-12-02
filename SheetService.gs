@@ -63,6 +63,28 @@ function ensureHeaders(sheet, headers) {
   }
 }
 
+// A sheet that was created before a column was added to the end of its header list has no header for it, so a row appended with the
+// new value would land under no name and be unreadable by name. This adds the missing LAST header, and only when the sheet is
+// exactly the old layout (every existing header equals the list, minus its last entry): it never moves or overwrites data.
+// Anything else is left for the admin repair (_repairSheet). Returns true when the header is there afterwards.
+function ensureTrailingHeader_(sheet, headers) {
+  try {
+    var want = headers[headers.length - 1];
+    if (sheet.getLastRow() < 1) return false;            // empty sheet: ensureHeaders writes the whole row
+    var n = sheet.getLastColumn();
+    var cur = sheet.getRange(1, 1, 1, n).getValues()[0].map(function(h) { return String(h).trim(); });
+    if (cur.indexOf(want) !== -1) return true;
+    if (n !== headers.length - 1) return false;
+    for (var i = 0; i < n; i++) if (cur[i] !== headers[i]) return false;
+    var cell = sheet.getRange(1, n + 1);
+    cell.setValue(want).setFontWeight('bold').setBackground('#4B286D').setFontColor('#ffffff');
+    return true;
+  } catch (e) {
+    Logger.log('ensureTrailingHeader_: ' + e);
+    return false;
+  }
+}
+
 // Runs fn() holding the script lock: the same lock repairSheetHeaders and the other sheet
 // repairs take. Those read a whole sheet, clear it and write it back from that snapshot, so
 // a row appended while one runs is wiped. Returns { locked: true, value: fn() }, or

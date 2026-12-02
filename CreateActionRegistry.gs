@@ -2176,6 +2176,17 @@ function createActionRegistry() {
       'Code.gs, AIService.gs, index.html, DOCUMENTATION.md, CreateActionRegistry.gs, tests/email-fields-test.js (new), tests/audit-recipient-test.js, tests/submit-email-dropped-test.js, tests/sap-lookup-feedback-test.js, tests/access-control-test.js, tests/lib/page-harness.js',
       'Danzen',
       'Partly done'
+    ],
+    [
+      '194',
+      '2026-12-03',
+      'Bug Fix',
+      'NH + TI',
+      'A user got "Email error: Only the analyst who saved this audit, or an admin, can email it" (audit NHA-20261201-0049) together with "already analyzed, showing cached results". The result cache is shared between analysts, so Process Script on a call somebody else audited shows THEIR saved audit, the form names the current user as observer, and ownership was checked by name only.',
+      'DONE in code, with tests (not yet pushed). (A) On a cache hit the server now returns who saved the audit, when, and whether the caller may email it; the page warns right after Process, shows the saved observer and turns Submit off. (B) An admin who hits the 10-minute duplicate guard gets a Send again button that calls sendAuditEmail with resend:true (admin only, server checks again). (C) Audit_Log has a new last column Observer Email, written on every new audit (the header is added to an existing sheet first); ownership is decided by that email, and by name only for older rows. Open question for the business: should the cache return another analyst audit, or should a second analyst get their own?',
+      'Code.gs, Config.gs, EmailGuard.gs, SheetService.gs, index.html, DOCUMENTATION.md, CreateActionRegistry.gs, tests/cache-access-test.js (new), tests/data-repair-test.js, tests/email-fields-test.js, tests/lib/page-harness.js and the submit sandboxes in six other tests',
+      'Danzen',
+      'Partly done'
     ]
   ];
 

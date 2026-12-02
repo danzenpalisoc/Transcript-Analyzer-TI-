@@ -42,6 +42,7 @@ A Google Apps Script web application that enables TELUS contact center Quality A
 |---|---|
 | SAP ID Lookup | Auto-fills Team Member, Team Leader/Trainer, O.M./Trainer T.L., LOB, Locale, VTID and the three email addresses from roster |
 | Email fields | Team Member, Team Leader/Trainer and O.M./Trainer T.L. email addresses. Auto-filled, editable, and all three required before Submit & Send Email. Typed addresses win over roster lookups in `buildAuditRecipients_`; `resolveLeaderEmails(teamLeader, opsManager)` looks up a leader/manager address by name when the roster row has none |
+| Cached audit of another analyst | A cache hit returns `access` ({observerName, submittedAt, owned, isAdmin, canEmail}) from `cachedAuditAccess_`. If the caller may not email it the page warns, shows the saved observer and disables Submit. Ownership uses Audit_Log `Observer Email` (name only for older rows). Admins get a Send again button (`resend: true`) after the duplicate-send guard |
 | AI Analysis | FuelIX API (OpenAI-compatible) generates structured HTML evaluation reports |
 | Audit Reference | Auto-generates `NHA-YYYYMMDD-XXXX` unique IDs per evaluation |
 | Caching | Multi-layer caching (CacheService + localStorage) for sub-second loads |

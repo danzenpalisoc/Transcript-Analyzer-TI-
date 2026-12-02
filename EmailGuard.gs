@@ -51,12 +51,16 @@ function _oneLine_(v, max) {
 
 function _normName_(v) { return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim().toLowerCase(); }
 
-// True when the caller is the analyst whose name is on the saved audit. The page records the observer name it got from
-// getObserverInfo (the Users sheet name, else the part of the email before the @), so the same three spellings are accepted.
+// True when the caller is the analyst who saved the audit. A row saved with the observer's email ('Observer Email') is decided by
+// that address alone: it does not change when the Users sheet name is edited, and two people with the same name are told apart.
+// Older rows have no address, so they fall back to the NAME: the page records the observer name it got from getObserverInfo
+// (the Users sheet name, else the part of the email before the @), so the same three spellings are accepted.
 function _callerOwnsAudit_(auditRow, observer, callerEmail) {
+  var email = String(callerEmail || '').toLowerCase().trim();
+  var saved = String(auditRow && auditRow['Observer Email'] || '').toLowerCase().trim();
+  if (saved && email) return saved === email;
   var want = _normName_(auditRow && auditRow['Observer Name']);
   if (!want) return false;
-  var email = String(callerEmail || '').toLowerCase().trim();
   var mine = [observer && observer.name, email, email ? email.split('@')[0] : ''].map(_normName_).filter(Boolean);
   return mine.indexOf(want) !== -1;
 }

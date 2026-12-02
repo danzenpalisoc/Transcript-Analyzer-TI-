@@ -28,7 +28,7 @@ function load(htmlPath, opts) {
       hasAttribute(k){ return k in attrs; }, getAttribute(k){ return k in attrs ? attrs[k] : null; },
       appendChild(){}, removeChild(){}, remove(){},
       insertAdjacentElement(){}, querySelector(){ return null; }, querySelectorAll(){ return []; },
-      focus(){}, click(){},
+      focus(){}, click(){}, scrollIntoView(){},
     };
   }
   const els = {};

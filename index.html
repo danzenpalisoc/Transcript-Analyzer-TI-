@@ -1929,6 +1929,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
         <button class="btn-secondary" onclick="reOpenModal()">&#128269; Full Analysis</button>
         <button class="btn-secondary" onclick="downloadAuditPDF()">&#128196; Download Evaluation</button>
         <button class="btn-submit visible" id="btn-submit" onclick="handleSubmitEmail()">&#128140; Submit &amp; Email Audit</button>
+        <button class="btn-secondary" id="btn-resend" style="display:none" onclick="handleResend()">&#8635; Send again (admin)</button>
       </div>
     </div>
     <div id="applied-output"></div>
@@ -3278,6 +3279,7 @@ function clearAllFields() {
   // Reset state
   _lastHTML = '';
   _currentAuditRef = '';
+  _resetCacheAccess();
   _sapResolvedParticipant = false;
   _pendingFormData = null; // prevent stale in-flight submission from completing after Clear All
 
@@ -3481,6 +3483,7 @@ function handleSubmit() {
 
 function _doSubmit(formData) {
   _currentAuditRef = '';  // clear stale ref — will be set from server response
+  _resetCacheAccess();
   document.getElementById('processing-overlay').classList.add('visible');
   document.getElementById('applied-section').classList.remove('visible');
 
@@ -3614,6 +3617,8 @@ function _doSubmit(formData) {
 
       if (result.fromCache) {
         showCache('This Interaction ID was already analyzed. Showing cached results — no AI cost.');   // the lightning bolt is already in the alert's markup; the message is set as text, so an entity would show as typed
+        var _notYours = _applyCacheAccess(result);
+        if (_notYours) showWarning(_notYours);
       } else if (result.warnings && result.warnings.length) {
         showCache('⚠ Saved, but: ' + result.warnings.join(' | '));
       }
@@ -4230,6 +4235,39 @@ var _currentAuditRef  = '';
 var _currentObserver  = { name: '', sapId: '', email: '', isAdmin: false };
 var _emailMode        = 'live'; // 'live' | 'test' — toggled by Admin/Dev only
 
+// ── Cached audit that belongs to another analyst ──────────────────────────────
+// The result cache is shared: Process Script on a call somebody else already audited shows THEIR saved results. Only that analyst or
+// an admin may email it, so the page says so right away, shows who saved it, and turns Submit off (the server refuses it anyway).
+var _cacheBlocked = false;
+function _observerShownName() { return _currentObserver.name || _currentObserver.email || 'Unknown'; }
+function _resetCacheAccess() {
+  _cacheBlocked = false;
+  var btn = document.getElementById('btn-submit');
+  if (btn) { btn.disabled = false; btn.title = ''; }
+  var disp = document.getElementById('observer-display');
+  if (disp && _currentObserver && (_currentObserver.name || _currentObserver.email)) disp.textContent = _observerShownName();
+  var rs = document.getElementById('btn-resend');
+  if (rs) rs.style.display = 'none';
+}
+// Returns the message to show, or '' when the caller may email this audit (or the server did not say).
+function _applyCacheAccess(result) {
+  var a = result && result.fromCache ? result.access : null;
+  if (!a || a.canEmail !== false) return '';
+  _cacheBlocked = true;
+  var btn = document.getElementById('btn-submit');
+  if (btn) { btn.disabled = true; btn.title = 'Only the analyst who saved this audit, or an admin, can email it.'; }
+  var disp = document.getElementById('observer-display');
+  if (disp && a.observerName) disp.textContent = a.observerName;
+  return 'This call was already audited' + (a.submittedAt ? ' on ' + a.submittedAt : '') + (a.observerName ? ' by ' + a.observerName : '') +
+    (result.auditRef ? ' (' + result.auditRef + ')' : '') + '. Only that analyst or an admin can email it, so Submit & Email is turned off. ' +
+    'You are looking at their saved results.';
+}
+// An admin may send an audit again, past the 10-minute duplicate guard.
+function handleResend() {
+  if (typeof confirm === 'function' && !confirm('Send this audit email again to all recipients?')) return;
+  handleSubmitEmail(true);
+}
+
 // ── Audit Type Selection ───────────────────────────────────────────────────────
 var _selectedAuditType   = null;
 var _auditTypeCloseTimer = null;
@@ -4378,7 +4416,7 @@ function _updateEmailModeBtn() {
       .withSuccessHandler(function(obs) {
         _currentObserver = obs || {};
         var displayName = _currentObserver.name || _currentObserver.email || 'Unknown';
-        document.getElementById('observer-display').textContent = displayName;
+        if (!_cacheBlocked) document.getElementById('observer-display').textContent = displayName;   // not while another analyst's saved audit is on screen
         if (_currentObserver.isAdmin) {
           var modeWrap = document.getElementById('email-mode-wrap');
           if (modeWrap) modeWrap.style.display = 'flex';
@@ -6495,7 +6533,11 @@ document.addEventListener('keydown', function(e) {
 function dbUniq(arr){ var seen={}; return arr.filter(function(v){ return v&&!seen[v]&&(seen[v]=1); }); }
 
 // ── Submit & Email ────────────────────────────────────────────────────────────
-function handleSubmitEmail() {
+function handleSubmitEmail(resend) {
+  if (_cacheBlocked) {
+    showError('This audit was saved by another analyst. Only that analyst or an admin can email it.');
+    return;
+  }
   var emailCheck = checkEmailFieldsForSend();
   if (!emailCheck.ok) {
     showError('Please fill in all three email addresses (Team Member, Team Leader/Trainer, and O.M./Trainer T.L.) before submitting.');
@@ -6511,6 +6553,7 @@ function handleSubmitEmail() {
   var formData = getFormData();
   if (!formData) return;
   formData.emailMode = _emailMode;
+  formData.resend = resend === true;   // only an admin's resend gets past the duplicate guard; the server checks that again
   document.getElementById('btn-submit').disabled = true;
   document.getElementById('email-overlay').classList.add('visible');
 
@@ -6520,7 +6563,14 @@ function handleSubmitEmail() {
       document.getElementById('btn-submit').disabled = false;
       if (!result.success) {
         // The same audit was emailed a moment ago (a double click, or a retry after a reply that never came): nothing was sent again.
-        if (result.alreadySent) { showWarning('⚠️ ' + result.error); lockFormAfterSubmit(result.auditRef || _currentAuditRef); return; }
+        if (result.alreadySent) {
+          if (_currentObserver.isAdmin) {   // an admin can send it again on purpose: keep the form open and offer the button
+            showWarning('⚠️ ' + result.error + ' As an admin you can use "Send again" if you mean to send it twice.');
+            var rsb = document.getElementById('btn-resend'); if (rsb) rsb.style.display = '';
+            return;
+          }
+          showWarning('⚠️ ' + result.error); lockFormAfterSubmit(result.auditRef || _currentAuditRef); return;
+        }
         showError('Email error: ' + result.error);
         return;
       }
@@ -6586,6 +6636,7 @@ function lockFormAfterSubmit(auditRef) {
 
   // Hide Submit button — already done
   document.getElementById('btn-submit').style.display = 'none';
+  var _rsb = document.getElementById('btn-resend'); if (_rsb) _rsb.style.display = 'none';
 
   // Show a locked banner
   var banner = document.createElement('div');

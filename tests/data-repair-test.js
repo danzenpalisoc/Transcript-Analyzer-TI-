@@ -58,7 +58,7 @@ console.log('\nTest 1 — a missing header is added at the end and no data moves
   const beforeDD = JSON.stringify(e2.sheets[e2.ctx.DASHBOARD_DATA_SHEET].grid.slice(1));
   const r = e2.ctx.addMissingHeaders();
   const hAL = e2.sheets[e2.ctx.AUDIT_LOG_SHEET].grid[0], hDD = e2.sheets[e2.ctx.DASHBOARD_DATA_SHEET].grid[0];
-  check('Audit_Log now ends with Agent Email', hAL[hAL.length - 1] === 'Agent Email' && JSON.stringify(hAL) === JSON.stringify(AL), JSON.stringify(hAL.slice(-3)));
+  check('Audit_Log now ends with Observer Email', hAL[hAL.length - 1] === 'Observer Email' && JSON.stringify(hAL) === JSON.stringify(AL), JSON.stringify(hAL.slice(-3)));
   check('Dashboard_Data now ends with Auditor Email', hDD[hDD.length - 1] === 'Auditor Email' && JSON.stringify(hDD) === JSON.stringify(DD));
   check('two headers were added', r.added === 2 && r.skipped === 0, JSON.stringify(r));
   check('no data row changed in Audit_Log', JSON.stringify(e2.sheets[e2.ctx.AUDIT_LOG_SHEET].grid.slice(1)) === beforeAL);
@@ -95,7 +95,7 @@ console.log('\nTest 3 — trailing blank header cells do not confuse it');
   const e = makeEnv({ AUDIT_LOG_SHEET: withoutLast(AL).concat(['', '']) });
   const r = e.ctx.addMissingHeaders();
   const h = e.sheets[e.ctx.AUDIT_LOG_SHEET].grid[0];
-  check('Agent Email goes in the first empty column', h[AL.length - 1] === 'Agent Email' && r.added === 1, JSON.stringify(h.slice(-3)) + JSON.stringify(r));
+  check('Observer Email goes in the first empty column', h[AL.length - 1] === 'Observer Email' && r.added === 1, JSON.stringify(h.slice(-3)) + JSON.stringify(r));
 }
 
 console.log('\nTest 4 — only admins');
