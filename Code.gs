@@ -4578,8 +4578,7 @@ function sendAuditEmail(formData, htmlResult) {
     }
     // The QA recipient is the person who is signed in, never an address typed into the form (an admin sending on someone's behalf is
     // resolved from the roster by the observer name on the saved audit).
-    if (!callerIsAdmin) formData.observerEmail = _callerEmail;
-    else formData.observerEmail = '';
+    formData.observerEmail = _qaEmailForSend_(auditRow, callerIsAdmin, _obs, _callerEmail);
     if (!formData.observerName && auditRow['Observer Name']) formData.observerName = auditRow['Observer Name'];
 
     // Asking for TEST and not being allowed to is REFUSED, never turned into a real

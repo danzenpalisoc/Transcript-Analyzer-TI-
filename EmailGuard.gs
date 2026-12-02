@@ -65,6 +65,20 @@ function _callerOwnsAudit_(auditRow, observer, callerEmail) {
   return mine.indexOf(want) !== -1;
 }
 
+// The address that goes on the QA line of the email. Never a typed address.
+//   - an analyst: their own signed-in address
+//   - an admin: the address SAVED with the audit ('Observer Email'), so the observer who did the audit is the one who is copied
+//     even when an admin sends it; for an older audit with none saved, the admin's own address when it is their own audit;
+//     otherwise '' and the roster is asked for the observer by name (which does not always find one)
+// Before this, an admin always got '' and the roster lookup often found nothing, so the page said "NOT emailed: QA".
+function _qaEmailForSend_(auditRow, callerIsAdmin, observer, callerEmail) {
+  var email = String(callerEmail || '').toLowerCase().trim();
+  if (!callerIsAdmin) return email;
+  var saved = String(auditRow && auditRow['Observer Email'] || '').toLowerCase().trim();
+  if (/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(saved)) return saved;
+  return _callerOwnsAudit_(auditRow, observer, email) ? email : '';
+}
+
 // A short, collision-free-enough key from the WHOLE address (the first 45 characters of the address used to be all that counted).
 
 // True when this person may send another audit email this hour (and counts it).

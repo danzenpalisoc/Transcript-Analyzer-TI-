@@ -2187,6 +2187,17 @@ function createActionRegistry() {
       'Code.gs, Config.gs, EmailGuard.gs, SheetService.gs, index.html, DOCUMENTATION.md, CreateActionRegistry.gs, tests/cache-access-test.js (new), tests/data-repair-test.js, tests/email-fields-test.js, tests/lib/page-harness.js and the submit sandboxes in six other tests',
       'Danzen',
       'Partly done'
+    ],
+    [
+      '195',
+      '2026-12-03',
+      'Bug Fix',
+      'NH + TI',
+      'In the live test of Version 233 every LIVE send by an admin showed "NOT emailed (no usable address found): QA". sendAuditEmail cleared the QA address for an admin and left it to a roster lookup by the observer name, which often finds nobody.',
+      'DONE in code, with tests (not yet pushed). New _qaEmailForSend_ (EmailGuard.gs): an analyst is always their own signed-in address; an admin gets the Observer Email saved with the audit (#194), or their own address for an older audit that is theirs; otherwise blank and the roster lookup is tried as before. A typed address is still never used.',
+      'Code.gs, EmailGuard.gs, CreateActionRegistry.gs, tests/email-relay-test.js',
+      'Danzen',
+      'Partly done'
     ]
   ];
 

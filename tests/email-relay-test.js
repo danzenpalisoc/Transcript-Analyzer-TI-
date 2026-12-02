@@ -120,6 +120,21 @@ console.log('\nTest 3 — the QA recipient is the signed-in person');
   const a = makeEnv({ email: 'admin1@telus.com', observerName: 'Admin' });
   send(a, FORM({ observerEmail: 'x@gmail.com' }));
   check('for an admin the typed-in address is cleared and the roster resolves the observer by the name on the audit', a.buildArgs[0].observerEmail === '' && a.buildArgs[0].observerName === 'Analyst One', JSON.stringify(a.buildArgs[0]));
+
+  // An admin sending an audit used to leave the QA line to a roster lookup by name, which often found nobody ("NOT emailed: QA").
+  const ROW = extra => [Object.assign({ 'Audit Ref': 'NHA-20261013-0001', 'Observer Name': 'Analyst One', 'SAP ID': '1234567', 'Interaction ID': 'INT-1', 'Analysis Type': 'Repeats & Transfer Analyzer' }, extra)];
+  const saved = makeEnv({ email: 'admin1@telus.com', observerName: 'Admin', rows: ROW({ 'Observer Email': 'Analyst.One@telus.com' }) });
+  send(saved, FORM({ observerEmail: 'x@gmail.com' }));
+  check('an admin sending an audit copies the observer whose address was SAVED with it', saved.buildArgs[0].observerEmail === 'analyst.one@telus.com', JSON.stringify(saved.buildArgs[0].observerEmail));
+  const own = makeEnv({ email: 'admin1@telus.com', observerName: 'Analyst One', rows: ROW({}) });
+  send(own, FORM());
+  check('an older audit (no saved address) that is the admin\'s own: the admin\'s address is the QA line', own.buildArgs[0].observerEmail === 'admin1@telus.com', JSON.stringify(own.buildArgs[0].observerEmail));
+  const bad = makeEnv({ email: 'admin1@telus.com', observerName: 'Admin', rows: ROW({ 'Observer Email': 'not an address' }) });
+  send(bad, FORM());
+  check('a saved value that is not an address is ignored, and an older audit of someone else is left to the roster lookup', bad.buildArgs[0].observerEmail === '', JSON.stringify(bad.buildArgs[0].observerEmail));
+  const an = makeEnv({ rows: ROW({ 'Observer Email': 'analyst.one@telus.com' }) });
+  send(an, FORM({ observerEmail: 'x@gmail.com' }));
+  check('an analyst still gets their own address, never the typed or saved one', an.buildArgs[0].observerEmail === 'analyst.one@telus.com', JSON.stringify(an.buildArgs[0].observerEmail));
 }
 
 console.log('\nTest 4 — a limit per person per hour');
