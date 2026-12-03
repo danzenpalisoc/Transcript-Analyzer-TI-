@@ -2198,6 +2198,17 @@ function createActionRegistry() {
       'Code.gs, EmailGuard.gs, CreateActionRegistry.gs, tests/email-relay-test.js',
       'Danzen',
       'Partly done'
+    ],
+    [
+      '196',
+      '2026-12-03',
+      'Feature',
+      'NH + TI',
+      'The LIVE/TEST email button was shown only to admins, so analysts could not test an audit email before sending it.',
+      'DONE in code, with tests (not yet pushed). The button now shows for every signed-in user (index.html). sendAuditEmail no longer refuses TEST for a non-admin who has a company address (a blank or foreign-domain caller is still refused, never turned into LIVE). An analyst TEST goes to the own supervisor of the analyst (new _qaSupervisorEmail_, EmailGuard.gs: Supervisor Email on the Roster row of the analyst, role QA) and then the Admin/Dev list, nobody else; a missing or non-company supervisor is reported, not silent. Admin TEST is unchanged. Open: if the Admin/Dev list holds more people than Danzen and Lobell, they get the tests of analysts too. TEST still writes the email status to Audit_Log, as it does for admins.',
+      'Code.gs, EmailGuard.gs, index.html, CreateActionRegistry.gs, tests/audit-email-resilience-test.js',
+      'Danzen',
+      'Partly done'
     ]
   ];
 

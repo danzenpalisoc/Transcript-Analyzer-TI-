@@ -4581,12 +4581,13 @@ function sendAuditEmail(formData, htmlResult) {
     formData.observerEmail = _qaEmailForSend_(auditRow, callerIsAdmin, _obs, _callerEmail);
     if (!formData.observerName && auditRow['Observer Name']) formData.observerName = auditRow['Observer Name'];
 
-    // Asking for TEST and not being allowed to is REFUSED, never turned into a real
-    // send: sending nothing is recoverable, emailing the wrong people is not.
-    if (formData.emailMode === 'test' && !callerIsAdmin) {
-      Logger.log('sendAuditEmail: TEST mode requested by a caller who is not an admin; nothing sent for ' + auditRefCheck);
-      return { success: false, error: 'Test mode is only for the admin team, so nothing was emailed. ' +
-        'Switch the email mode to LIVE if you mean to email the team, or ask an admin to run the test.' };
+    // TEST goes only to the Admin/Dev list, so it is open to every signed-in COMPANY address (analysts too), not just admins.
+    // A hidden/blank or foreign-domain caller asking for TEST is still REFUSED, never turned into a real send: sending nothing is
+    // recoverable, emailing the wrong people is not.
+    if (formData.emailMode === 'test' && !callerIsAdmin && !_isInternalEmail_(_callerEmail)) {
+      Logger.log('sendAuditEmail: TEST mode requested by a caller without a company address; nothing sent for ' + auditRefCheck);
+      return { success: false, error: 'Test mode needs a signed-in company address, so nothing was emailed. ' +
+        'Switch the email mode to LIVE if you mean to email the team.' };
     }
     var effectiveMode = (formData.emailMode === 'test') ? 'test' : 'live';
 
@@ -4594,6 +4595,13 @@ function sendAuditEmail(formData, htmlResult) {
     if (effectiveMode === 'test') {
       var adminList = getRecipientsFromRoster_('Admin/Dev');
       recipients = adminList.map(function(r) { return r.email; }).filter(Boolean);
+      // An analyst's TEST also goes to the analyst's own supervisor (Roster 'Supervisor Email'), listed first, then the admins.
+      if (!callerIsAdmin) {
+        var _supEmail = _qaSupervisorEmail_(_callerEmail, _obs && _obs.name);
+        _roles.push({ role: 'Your supervisor', email: _supEmail, expected: true });
+        if (_supEmail) recipients.unshift(_supEmail);
+        var _seenT = {}; recipients = recipients.filter(function(e) { var k = String(e).toLowerCase(); if (_seenT[k]) return false; _seenT[k] = true; return true; });
+      }
     } else {
       recipients = buildAuditRecipients_(formData, _roles);
     }

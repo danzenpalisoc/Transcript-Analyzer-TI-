@@ -47,6 +47,7 @@ function run(overrides) {
     readAuditLog_: () => [{ 'Audit Ref': 'NHA-20260929-0001', 'Observer Name': 'Analyst One' }],
     resolveObserver_: () => ({ name: 'Analyst One', email: 'analyst@telus.com' }),
     Session: { getActiveUser: () => ({ getEmail: () => 'analyst@telus.com' }) },
+    QA_ROLE: 'QA',
     ADMIN_USERNAMES: ['admin1'],
     ADMIN_DOMAIN: 'telus.com',
     ADMIN_EMAIL_DOMAINS: ['telus.com', 'telusinternational.com'],
@@ -71,6 +72,7 @@ function run(overrides) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'EmailGuard.gs'), 'utf8'), ctx);
   // the real admin rule, so sendAuditEmail is tested against it and not a stub
   vm.runInContext(extractFunction(fs.readFileSync(path.join(__dirname, '..', 'Config.gs'), 'utf8'), 'isAdminCaller_'), ctx);
+  vm.runInContext(extractFunction(src, '_missingRoles_'), ctx);   // the real one: TEST by an analyst now reports a missing supervisor
   vm.runInContext(fnSource, ctx);
   return { sendAuditEmail: ctx.sendAuditEmail, logs, errorLogCalls };
 }
@@ -147,7 +149,7 @@ console.log('\nTest 5 — quota-exceeded during send is still a warning, not a h
   check('emailWarning is set', !!result.emailWarning);
 }
 
-console.log('\nTest 6 — TEST mode is honoured for an admin, on either TELUS domain, and never silently becomes LIVE');
+console.log('\nTest 6 — TEST mode is honoured for an admin (and for an analyst), on either TELUS domain, and never silently becomes LIVE');
 {
   const asUser = email => ({ Session: { getActiveUser: () => ({ getEmail: () => email }) } });
   const TEST_FORM = Object.assign({}, BASE_FORM, { emailMode: 'test' });
@@ -162,8 +164,20 @@ console.log('\nTest 6 — TEST mode is honoured for an admin, on either TELUS do
 
   let live = 0;
   const c = run(Object.assign(asUser('analyst@telus.com'), { buildAuditRecipients_: () => { live++; return ['tl@telus.com']; } })).sendAuditEmail(TEST_FORM, '<p>x</p>');
-  check('a non-admin asking for TEST is REFUSED', c.success === false && /only for the admin team/i.test(c.error || ''), JSON.stringify(c));
+  check('an analyst on a company address asking for TEST gets TEST: only the Admin/Dev list', c.success === true && who(c) === 'admin@telus.com', JSON.stringify(c));
   check('...and nobody real was looked up or emailed', live === 0, 'buildAuditRecipients_ ran ' + live + ' time(s)');
+
+  const rosterWithSup = role => role === 'QA'
+    ? [{ name: 'Analyst One', email: 'analyst@telus.com', supervisorEmail: 'boss@telus.com' }, { name: 'Other', email: 'o@telus.com', supervisorEmail: 'x@telus.com' }]
+    : [{ email: 'danzen@telus.com' }, { email: 'lobell@telus.com' }];
+  const gs1 = run(Object.assign(asUser('analyst@telus.com'), { getRecipientsFromRoster_: rosterWithSup })).sendAuditEmail(TEST_FORM, '<p>x</p>');
+  check('an analyst TEST goes to their supervisor first, then the admins (and to nobody else)', gs1.success === true && who(gs1) === 'boss@telus.com,danzen@telus.com,lobell@telus.com', JSON.stringify(gs1));
+  const g2 = run(Object.assign(asUser('admin1@telus.com'), { getRecipientsFromRoster_: rosterWithSup })).sendAuditEmail(TEST_FORM, '<p>x</p>');
+  check('an admin TEST is unchanged: the admins only', g2.success === true && who(g2) === 'danzen@telus.com,lobell@telus.com', JSON.stringify(g2));
+  const g3 = run(Object.assign(asUser('analyst@telus.com'), { getRecipientsFromRoster_: role => role === 'QA' ? [{ name: 'Analyst One', email: 'analyst@telus.com', supervisorEmail: '' }] : [{ email: 'danzen@telus.com' }] })).sendAuditEmail(TEST_FORM, '<p>x</p>');
+  check('no supervisor on the roster: the admins still get it and the result says the supervisor was not emailed', g3.success === true && who(g3) === 'danzen@telus.com' && /Your supervisor/.test(JSON.stringify(g3.missingRecipients || [])), JSON.stringify(g3));
+  const g4 = run(Object.assign(asUser('analyst@telus.com'), { getRecipientsFromRoster_: role => role === 'QA' ? [{ name: 'Analyst One', email: 'analyst@telus.com', supervisorEmail: 'boss@evil.com' }] : [{ email: 'danzen@telus.com' }] })).sendAuditEmail(TEST_FORM, '<p>x</p>');
+  check('a supervisor address outside the company domains is dropped, never mailed', g4.success === true && who(g4) === 'danzen@telus.com' && /boss@evil.com/.test(JSON.stringify(g4.droppedRecipients || [])), JSON.stringify(g4));
 
   const d = run(Object.assign(asUser(''), { buildAuditRecipients_: () => { live++; return ['tl@telus.com']; } })).sendAuditEmail(TEST_FORM, '<p>x</p>');
   check('a hidden/blank email asking for TEST is REFUSED, not treated as the owner', d.success === false && live === 0, JSON.stringify(d));
@@ -175,7 +189,7 @@ console.log('\nTest 6 — TEST mode is honoured for an admin, on either TELUS do
   check('an ordinary analyst on LIVE still works and reaches the real recipients', f.success === true && who(f) === 'tl@telus.com,om@telus.com', JSON.stringify(f));
 
   const g = run(asUser('admin1@telus.com')).sendAuditEmail(LIVE_FORM, '<p>x</p>');
-  check('an admin who chose LIVE gets LIVE', g.success === true && who(g) === 'tl@telus.com,om@telus.com', JSON.stringify(g));
+  check('an admin who chose LIVE gets LIVE', g.success === true && who(g) === 'tl@telus.com,om@telus.com', JSON.stringify(gs1));
 
   const h = run(asUser('analyst@telus.com')).sendAuditEmail(BASE_FORM, '<p>x</p>');
   check('no mode given defaults to LIVE', h.success === true && who(h) === 'tl@telus.com,om@telus.com', JSON.stringify(h));

@@ -79,6 +79,18 @@ function _qaEmailForSend_(auditRow, callerIsAdmin, observer, callerEmail) {
   return _callerOwnsAudit_(auditRow, observer, email) ? email : '';
 }
 
+// The supervisor's address for the analyst who is signed in: the 'Supervisor Email' on the analyst's own Roster row (role QA), found by
+// the analyst's address, else by name. '' when there is no such row or no valid address. Used for a TEST send by a non-admin, so
+// the analyst's supervisor sees the test mail as well as the admins.
+function _qaSupervisorEmail_(callerEmail, observerName) {
+  var email = String(callerEmail || '').toLowerCase().trim(), name = _normName_(observerName);
+  var rows = []; try { rows = getRecipientsFromRoster_(QA_ROLE) || []; } catch (e) { return ''; }
+  var mine = rows.filter(function(r) { return email && String(r.email || '').toLowerCase().trim() === email; });
+  if (!mine.length && name) mine = rows.filter(function(r) { return _normName_(r.name) === name; });
+  var sup = mine.length ? String(mine[0].supervisorEmail || '').trim() : '';
+  return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(sup) ? sup : '';
+}
+
 // A short, collision-free-enough key from the WHOLE address (the first 45 characters of the address used to be all that counted).
 
 // True when this person may send another audit email this hour (and counts it).

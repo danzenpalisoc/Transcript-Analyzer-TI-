@@ -4417,10 +4417,9 @@ function _updateEmailModeBtn() {
         _currentObserver = obs || {};
         var displayName = _currentObserver.name || _currentObserver.email || 'Unknown';
         if (!_cacheBlocked) document.getElementById('observer-display').textContent = displayName;   // not while another analyst's saved audit is on screen
-        if (_currentObserver.isAdmin) {
+        // The LIVE/TEST button is for everyone (the server decides who may do what: TEST goes only to the Admin/Dev list).
           var modeWrap = document.getElementById('email-mode-wrap');
           if (modeWrap) modeWrap.style.display = 'flex';
-        }
         try { sessionStorage.setItem('nh_observer', JSON.stringify(_currentObserver)); } catch(e) {}
       })
       .withFailureHandler(function() {
