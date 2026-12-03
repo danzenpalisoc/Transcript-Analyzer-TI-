@@ -40,7 +40,7 @@ console.log('\nTest 2 — the shell (static)');
   check('the bar is above the dashboard panel (z-index)', z(/\.app-nav \{[^}]*z-index: (\d+)/) > z(/#dashboard-panel \{[^}]*z-index: (\d+)/), z(/\.app-nav \{[^}]*z-index: (\d+)/) + ' vs ' + z(/#dashboard-panel \{[^}]*z-index: (\d+)/));
   check('the old dashboard tab bar stays in the page but hidden (dbSwitchTab and the tests use it)', /\.db-tab-bar \{[^}]*display: none;/.test(IX) && (IX.match(/class="db-tab-btn[^"]*" data-tab="(overview|repeats|sales|auditlog)"/g) || []).length === 4);
   check('the dashboard toolbar kept the Refresh button and the data status, and lost the back button', /id="db-refresh-btn"/.test(IX) && /id="db-cache-status"/.test(IX) && !/class="db-back"/.test(IX));
-  check('the page opens on Home and still loads the dashboard data right away', /showView\('home'\);\n\s*if \(!_dbLoaded\) loadDashboardData\(\);/.test(IX));
+  check('the page opens on Home and still loads the dashboard data right away', /showView\('home'\);\r?\n\s*if \(!_dbLoaded\) loadDashboardData\(\);/.test(IX));
 }
 
 console.log('\nTest 3 — the router');
@@ -139,7 +139,7 @@ console.log('\nTest 6 — the loading screen');
   check('it respects reduced motion (no floating, no pulsing)', /@media \(prefers-reduced-motion: reduce\) \{ \.splash-b, \.splash-dots span \{ animation: none; \}/.test(IX));
   check('it is above everything else (z-index above the dialogs) and ignores clicks once it is hiding', Number((/#app-splash \{[^}]*z-index: (\d+)/.exec(IX) || [])[1]) > 10000 && /#app-splash\.splash-hide \{ opacity: 0; pointer-events: none; \}/.test(IX));
   check('with scripts off it does not block the page', /<noscript><style>#app-splash \{ display: none; \}<\/style><\/noscript>/.test(IX));
-  check('the page init takes it away once Home is ready', /showView\('home'\);\n\s*if \(!_dbLoaded\) loadDashboardData\(\);\n\s*if \(typeof hideSplash === 'function'\) hideSplash\(\);/.test(IX));
+  check('the page init takes it away once Home is ready', /showView\('home'\);\r?\n\s*if \(!_dbLoaded\) loadDashboardData\(\);\r?\n\s*if \(typeof hideSplash === 'function'\) hideSplash\(\);/.test(IX));
 
   // the small inline script, run on its own with a fake clock
   const src = /<script>\s*(window\.__splashStart[\s\S]*?)<\/script>/.exec(IX)[1];
