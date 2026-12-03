@@ -179,6 +179,22 @@ console.log('\nTest 6 — TEST mode is honoured for an admin (and for an analyst
   const g4 = run(Object.assign(asUser('analyst@telus.com'), { getRecipientsFromRoster_: role => role === 'QA' ? [{ name: 'Analyst One', email: 'analyst@telus.com', supervisorEmail: 'boss@evil.com' }] : [{ email: 'danzen@telus.com' }] })).sendAuditEmail(TEST_FORM, '<p>x</p>');
   check('a supervisor address outside the company domains is dropped, never mailed', g4.success === true && who(g4) === 'danzen@telus.com' && /boss@evil.com/.test(JSON.stringify(g4.droppedRecipients || [])), JSON.stringify(g4));
 
+  // A TEST send is never recorded as delivered (the dashboards count 'Sent' as reached the team), and it keeps the form open.
+  let statusWrites = 0, sentTo = null;
+  const spy = { updateDashboardPDFLink_: () => { statusWrites++; }, sendEmailInBatches_: (to) => { sentTo = to.join(); }, getRecipientsFromRoster_: rosterWithSup };
+  const t1 = run(Object.assign(asUser('analyst@telus.com'), spy)).sendAuditEmail(TEST_FORM, '<p>x</p>');
+  check('an analyst TEST writes NO status on the sheet', t1.success === true && statusWrites === 0, 'status written ' + statusWrites + ' time(s)');
+  check('...the mail went to exactly the supervisor and the admins, nobody else', sentTo === 'boss@telus.com,danzen@telus.com,lobell@telus.com', sentTo);
+  check('...and the result says it was a test and does not lock the form', t1.testSend === true && !t1.keepOpen, JSON.stringify(t1));
+  statusWrites = 0;
+  run(Object.assign(asUser('admin1@telus.com'), spy)).sendAuditEmail(TEST_FORM, '<p>x</p>');
+  check('an admin TEST writes no status either', statusWrites === 0, 'status written ' + statusWrites + ' time(s)');
+  statusWrites = 0;
+  const t2 = run(Object.assign(asUser('analyst@telus.com'), spy, { buildAuditRecipients_: () => ['tl@telus.com'] })).sendAuditEmail(LIVE_FORM, '<p>x</p>');
+  check('a LIVE send still writes the status once', t2.success === true && statusWrites === 1 && !t2.testSend, statusWrites + ' ' + JSON.stringify(t2));
+  const IXsrc = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  check('the page handles testSend before it locks the form, and does not mark the dashboard stale', /if \(result\.testSend\) \{[\s\S]{0,500}return;\s*\}\s*if \(result\.keepOpen/.test(IXsrc) && /if \(!result\.testSend\) _dbStale = true/.test(IXsrc));
+
   const d = run(Object.assign(asUser(''), { buildAuditRecipients_: () => { live++; return ['tl@telus.com']; } })).sendAuditEmail(TEST_FORM, '<p>x</p>');
   check('a hidden/blank email asking for TEST is REFUSED, not treated as the owner', d.success === false && live === 0, JSON.stringify(d));
 

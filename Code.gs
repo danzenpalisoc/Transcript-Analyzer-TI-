@@ -4716,7 +4716,9 @@ function sendAuditEmail(formData, htmlResult) {
     // updateDashboardPDFLink_ returns false when the status could not be written (it used to swallow the error, so a send that went
     // out stayed "Not Sent"). Try once more, and if it still fails say so, so nobody sends the same audit again.
     var _statusOk = true;
-    for (var _try = 0; _try < 2; _try++) {
+    // A TEST send is NEVER recorded as delivered: it went only to the supervisor and the Admin/Dev list, so the audit must not read
+    // 'Sent' on the sheet (the dashboards count 'Sent' as delivered to the team). The loop does not run in TEST mode.
+    for (var _try = 0; _try < (effectiveMode === 'live' ? 2 : 0); _try++) {
       try {
         _statusOk = updateDashboardPDFLink_(interactionId, sheetStatus, recipients, auditRef, resolvedByAnalyst) !== false;
       } catch(de) {
@@ -4767,6 +4769,7 @@ function sendAuditEmail(formData, htmlResult) {
     if (_missing.length) _result.missingRecipients = _missing;        // roles that were not emailed (no address found, or not a company address)
     if (_auditEmailWarn || _teamMemberMissing) _result.keepOpen = true;   // nobody (or not the team member) got it: the form stays open so it can be sent again
     if (!_statusOk) _result.statusNotSaved = true;
+    if (effectiveMode === 'test') { _result.testSend = true; delete _result.keepOpen; }   // the page keeps the form open: nothing was marked as sent
     if (effectiveMode === 'live' && !_auditEmailWarn && !_teamMemberMissing) _markEmailed_(auditRefCheck);   // a complete LIVE send: block an immediate second one
     return _result;
 

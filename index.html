@@ -6573,7 +6573,7 @@ function handleSubmitEmail(resend) {
         showError('Email error: ' + result.error);
         return;
       }
-      _dbStale = true;   // the email status of this audit changed on the sheet
+      if (!result.testSend) _dbStale = true;   // the email status of this audit changed on the sheet (a TEST send changes nothing)
       var modeLabel = _emailMode === 'test' ? ' [TEST MODE]' : '';
       // Say plainly who did NOT get it, so a send that reached only some of the people is never read as complete.
       var notes = [];
@@ -6587,6 +6587,13 @@ function handleSubmitEmail(resend) {
       var missing = result.missingRecipients || [];
       if (missing.length) notes.push('⚠️ NOT emailed (no usable address found): ' + missing.join(', ') + '. Tell the QA and LS admin team so the address can be added.');
       if (result.statusNotSaved) notes.push('⚠️ The email went out, but the Audit Log could not be updated and may still say Pending. Do not send it again. Tell the QA and LS admin team.');
+      if (result.testSend) {
+        // TEST: nothing was recorded as sent, so the form stays open and a real LIVE send is still possible.
+        showSuccess('✓ TEST email sent to: ' + (result.recipients || []).join(', ') + modeLabel);
+        notes.push('This was only a test: the audit is NOT marked as Sent and the team did not get it. The form is still open. Switch to LIVE and press Submit & Send Email to send it for real.');
+        showWarning(notes.join(' '));
+        return;
+      }
       if (result.keepOpen || result.emailWarning) {
         // Nobody, or not the team member, got it: leave the form open so it can be sent again once it is fixed.
         if (!result.emailWarning) {

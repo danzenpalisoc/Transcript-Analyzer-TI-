@@ -2209,6 +2209,17 @@ function createActionRegistry() {
       'Code.gs, EmailGuard.gs, index.html, CreateActionRegistry.gs, tests/audit-email-resilience-test.js',
       'Danzen',
       'Partly done'
+    ],
+    [
+      '197',
+      '2026-12-03',
+      'Bug Fix',
+      'NH + TI',
+      'After #196 any analyst can send a TEST email, but a TEST send still wrote the email status to Audit_Log, so the audit read Sent although the team never got it, and the page locked the form so a real LIVE send could not follow. (Found by the automated security review of #196; it was already true for admins.)',
+      'DONE in code, with tests (not yet pushed). sendAuditEmail writes no status in TEST mode (admin or analyst) and returns testSend true without keepOpen. The page (index.html) shows the test result, says plainly that the audit is NOT marked as Sent, leaves the form open and does not mark the dashboard data stale. A TEST mail goes only to the supervisor and the Admin/Dev list (checked in tests), LIVE is unchanged.',
+      'Code.gs, index.html, CreateActionRegistry.gs, tests/audit-email-resilience-test.js',
+      'Danzen',
+      'Partly done'
     ]
   ];
 
