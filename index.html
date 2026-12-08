@@ -162,7 +162,16 @@ body {
 .home-hero::before, .home-hero::after { content: ''; position: absolute; border-radius: 50%; background: rgba(255,255,255,.07); pointer-events: none; }
 .home-hero::before { width: 420px; height: 420px; right: -80px; top: -120px; }
 .home-hero::after  { width: 260px; height: 260px; right: 8%; bottom: -150px; }
-.home-hero-inner { position: relative; max-width: 1280px; margin: 0 auto; }
+.home-hero-inner { position: relative; max-width: 1760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 620px); gap: 40px; align-items: center; }
+@media (max-width: 1100px) { .home-hero-inner { grid-template-columns: minmax(0, 1fr); gap: 28px; } .home-video { max-width: 620px; } }
+.home-video-kicker { font-size: 12px; font-weight: 800; letter-spacing: 1.2px; color: var(--c-neon); }   /* on the dark card, never on the green glow */
+.home-video-frame { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: linear-gradient(135deg, var(--c-hero-start) 0%, var(--c-deep) 100%); border: 1px solid rgba(255,255,255,.28); box-shadow: 0 12px 32px rgba(20,8,36,.45); }
+.home-video-play { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; background: none; border: 0; color: #fff; cursor: pointer; font: 800 18px var(--font-ui); text-align: center; }
+.home-video-play small { font-size: 12px; font-weight: 700; letter-spacing: .6px; color: rgba(255,255,255,.88); }
+.home-video-circle { width: 64px; height: 64px; border-radius: 50%; background: var(--c-neon); color: var(--c-hero-start); display: grid; place-items: center; transition: transform .2s ease-out; }
+.home-video-play:hover .home-video-circle { transform: scale(1.08); }
+.home-video-play:focus-visible { outline: 3px solid var(--c-neon); outline-offset: -6px; }
+.home-video-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .home-pill { display: inline-block; border: 1px solid var(--c-neon); color: var(--c-neon); border-radius: 999px; padding: 5px 14px; font-size: 12px; font-weight: 800; letter-spacing: 1.4px; }
 .home-hero h1 { font-size: clamp(30px, 4.4vw, 46px); font-weight: 800; letter-spacing: -.8px; line-height: 1.1; margin: 16px 0 12px; }
 .home-accent { color: var(--c-neon); }
@@ -175,7 +184,7 @@ body {
 .home-info { display: flex; flex-direction: column; gap: 4px; justify-content: center; font-size: 12px; color: rgba(255,255,255,.92); min-width: 250px; }
 .home-info-title { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: var(--c-neon); }
 .home-info b { color: #fff; }
-.home-section { max-width: 1280px; margin: 0 auto; padding: 34px 24px 6px; }
+.home-section { max-width: 1760px; margin: 0 auto; padding: 34px 24px 6px; }
 .home-h2 { font-size: 22px; font-weight: 800; color: var(--telus-text); letter-spacing: -.3px; }
 .home-h2-sub { font-size: 13px; color: var(--c-muted); margin: 4px 0 16px; }
 .home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 16px; }
@@ -203,7 +212,7 @@ body {
 .home-list li::before { content: ''; position: absolute; left: 0; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--telus-green); }
 .home-list b { color: var(--telus-text); }
 @media (max-width: 600px) { .home-hero { padding: 30px 16px 28px; } .home-section { padding: 26px 16px 4px; } .home-stat { min-width: 0; flex: 1 1 130px; } .home-info { min-width: 0; flex: 1 1 100%; } }
-@media (prefers-reduced-motion: reduce) { .home-card, .nav-tab, .db-refresh { transition: none; } .home-card:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .home-card, .nav-tab, .db-refresh, .home-video-circle { transition: none; } .home-card:hover, .home-video-play:hover .home-video-circle { transform: none; } }
 
 /* One view at a time (the form page and the dashboard are hidden, not removed, so nothing typed or chosen is lost) */
 body[data-view] .page { display: none; }
@@ -1601,6 +1610,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 <main id="home-view" aria-labelledby="home-title">
   <section class="home-hero">
     <div class="home-hero-inner">
+      <div class="home-hero-copy">
       <span class="home-pill">TELUS &middot; NH CALL ANALYZER</span>
       <h1 id="home-title">Call Analyzer <span class="home-accent">Dashboard</span></h1>
       <p class="home-lead">Audit FCR, transfer and sales calls from their transcripts, then follow repeat risk, issue resolution and critical flags for every agent, team and site. The data is the audits saved here; it loads when you open the page and Refresh brings the latest.</p>
@@ -1613,6 +1623,17 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
           <span class="home-info-title">LATEST DATA IN THE ANALYZER</span>
           <span>Latest audit saved: <b id="home-info-latest">loading&hellip;</b></span>
           <span>Data loaded: <b id="home-info-asof">loading&hellip;</b></span>
+        </div>
+      </div>
+    </div>
+      <div class="home-video">
+        <div class="home-video-frame" id="home-video-frame">
+          <button type="button" class="home-video-play" id="home-video-play" onclick="homePlayVideo()" aria-label="Play the KPI Analyzer walkthrough video, about 3 minutes 40 seconds">
+            <span class="home-video-kicker" aria-hidden="true">WATCH: KPI ANALYZER WALKTHROUGH</span>
+            <span class="home-video-circle" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></span>
+            <span>KPI Analyzer Walkthrough</span>
+            <small>Plays here &middot; about 3 min 40 s</small>
+          </button>
         </div>
       </div>
     </div>
@@ -4381,6 +4402,21 @@ document.addEventListener('DOMContentLoaded', function() {
     }, 150);
   });
 });
+
+// The Home walkthrough video is a Drive file shown in Drive's own player, so it plays here and the page stays light
+// (nothing is loaded until the viewer presses play). The file must be shared with the viewers.
+var HOME_VIDEO_FILE_ID = '1OBc5CzlM9K4O8vC5myr0sEg0dQRVDsn7';
+function homePlayVideo() {
+  var frame = document.getElementById('home-video-frame');
+  if (!frame || !HOME_VIDEO_FILE_ID) return;
+  var f = document.createElement('iframe');
+  f.src = 'https://drive.google.com/file/d/' + HOME_VIDEO_FILE_ID + '/preview';
+  f.title = 'KPI Analyzer walkthrough video';
+  f.setAttribute('allow', 'autoplay; fullscreen');
+  f.setAttribute('allowfullscreen', '');
+  frame.innerHTML = '';
+  frame.appendChild(f);
+}
 
 function toggleEmailMode() {
   _emailMode = (_emailMode === 'live') ? 'test' : 'live';

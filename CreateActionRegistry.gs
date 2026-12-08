@@ -2220,6 +2220,28 @@ function createActionRegistry() {
       'Code.gs, index.html, CreateActionRegistry.gs, tests/audit-email-resilience-test.js',
       'Danzen',
       'Partly done'
+    ],
+    [
+      '198',
+      '2026-12-08',
+      'Feature',
+      'NH + TI',
+      'Add the KPI Analyzer walkthrough video to the Home hero (a card on the right, as on the Agent Trainer Scores dashboard), so it plays on the page instead of in a new tab, and widen the Home container.',
+      'DONE in code, with tests (not yet pushed). Video exported from Google Vids to Drive as an mp4 (Vids docs cannot be embedded) and shared with TELUS (anyone in the domain with the link can view). The card is a play button; the Drive player (file/d/<id>/preview) loads only when pressed, so Home stays light (index.html: homePlayVideo, HOME_VIDEO_FILE_ID). Home hero and sections max-width 1280 to 1760 px; the hero is two columns above 1100 px, one below. Mirrored to TI on request (same video). Users on telusinternational.com cannot see a file shared only with TELUS.',
+      'index.html, CreateActionRegistry.gs, tests/navigation-test.js',
+      'Danzen',
+      'Partly done'
+    ],
+    [
+      '199',
+      '2026-12-08',
+      'Enhancement',
+      'NH + TI',
+      'In Version 237 the Home video card was small (460 px wide) and the bottom of the Drive player was tight, so its control row was partly clipped.',
+      'DONE in code, with tests (not yet pushed). The video column is wider: minmax(360px, 620px) instead of minmax(320px, 460px), and the single column layout under 1100 px allows up to 620 px. Checked in a local preview: the player shows the full 16:9 picture and plays. On a narrower wide screen the Latest data box moves under the number tiles.',
+      'index.html, CreateActionRegistry.gs, tests/navigation-test.js',
+      'Danzen',
+      'Partly done'
     ]
   ];
 

@@ -105,6 +105,25 @@ console.log('\nTest 4 — the Home page (static)');
   check('the page does not promise anything the code does not do (no "real-time", no "automatically every")', !/real-time|automatically every/i.test(plain), bad.join());
 }
 
+console.log('\nTest 4b — the walkthrough video on Home');
+{
+  const { extractFunction } = require('./lib/gas-fakes');
+  const hero = /<section class="home-hero">[\s\S]*?<\/section>/.exec(IX)[0];
+  check('the video card is in the hero and starts as a play button (no iframe loaded until pressed)', /id="home-video-play"[^>]*onclick="homePlayVideo\(\)"/.test(hero) && !/<iframe/i.test(hero));
+  check('the play button has a name for screen readers and its icon is hidden from them', /id="home-video-play"[^>]*aria-label="Play the KPI Analyzer walkthrough video/.test(hero) && /home-video-circle" aria-hidden="true"/.test(hero));
+  check('the hero is a two column grid on wide screens and one column under 1100px', /\.home-hero-inner \{[^}]*display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(360px, 620px\)/.test(IX) && /@media \(max-width: 1100px\) \{ \.home-hero-inner \{ grid-template-columns: minmax\(0, 1fr\)/.test(IX));
+  check('the container is wider than before (1760 px, not 1280 px)', /\.home-hero-inner \{[^}]*max-width: 1760px/.test(IX) && /\.home-section \{ max-width: 1760px/.test(IX));
+  check('the kicker sits on the dark card, never on the green glow', /\.home-video-kicker \{[^}]*color: var\(--c-neon\)/.test(IX) && /class="home-video-frame"/.test(hero));
+  const idm = /var HOME_VIDEO_FILE_ID = '([\w-]+)'/.exec(IX);
+  check('the video is a Drive file id', !!idm && idm[1].length > 20);
+  const made = [];
+  const frame = { innerHTML: 'old', appendChild: n => made.push(n) };
+  const sb = { HOME_VIDEO_FILE_ID: idm[1], document: { getElementById: id => (id === 'home-video-frame' ? frame : null), createElement: tag => { const a = {}; return { tagName: tag, attrs: a, setAttribute: (k, v) => { a[k] = v; } }; } } };
+  require('vm').runInNewContext(extractFunction(IX, 'homePlayVideo') + '; homePlayVideo();', sb);
+  const f = made[0] || {};
+  check('pressing play puts a Drive player in the frame, titled, allowed to go full screen', made.length === 1 && f.tagName === 'iframe' && f.src === 'https://drive.google.com/file/d/' + idm[1] + '/preview' && f.title && /fullscreen/.test(f.attrs.allow || '') && frame.innerHTML === '', JSON.stringify(f));
+}
+
 console.log('\nTest 5 — the numbers on Home are counted like the Overview tiles');
 {
   const h = load();
