@@ -2337,7 +2337,12 @@ function _evalFindResponse_(sheet, ref) {
   if (!sheet || sheet.getLastRow() < 2) return null;
   var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, EVAL_RESPONSE_HEADERS.length).getValues();
   for (var i = 0; i < data.length; i++) {
-    if (String(data[i][1] || '').trim() === ref) return { row: i + 2, at: String(data[i][0] || ''), response: String(data[i][2] || '') };
+    if (String(data[i][1] || '').trim() === ref) {
+      // Sheets turns the stamp into a real date when it is written, so it is read back as a Date: show it in the same form it was written
+      var at = data[i][0];
+      if (Object.prototype.toString.call(at) === '[object Date]') at = Utilities.formatDate(at, Session.getScriptTimeZone(), 'M/d/yyyy HH:mm:ss');
+      return { row: i + 2, at: String(at || ''), response: String(data[i][2] || '') };
+    }
   }
   return null;
 }

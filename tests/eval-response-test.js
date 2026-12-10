@@ -110,6 +110,9 @@ console.log('\nTest 5 - what the page is told');
   check('anyone else may not', b.success && b.canRespond === false);
   const c = serverEnv({ email: 'tl@telus.com', existing: [['12/1/2026 08:00:00', 'NHA-1', 'Disputed', 'x', 'agent.one@telus.com', 'a@telus.com', 'Sent']] }).ctx.getEvalResponseState('NHA-1');
   check('once answered everyone sees the answer and when', c.response === 'Disputed' && c.respondedAt === '12/1/2026 08:00:00', JSON.stringify(c));
+  // Sheets stores the stamp as a real date, so the live sheet gives a Date back (found in the live test of Version 239)
+  const dt = serverEnv({ email: 'tl@telus.com', existing: [[new Date(2026, 11, 10, 15, 25, 57), 'NHA-1', 'Disputed', 'x', 'agent.one@telus.com', 'a@telus.com', 'Sent']] }).ctx.getEvalResponseState('NHA-1');
+  check('a stamp that comes back as a Date is shown in the written form, not as a long date string', dt.respondedAt === '12/9/2026 09:00:00', JSON.stringify(dt));
   check('an unknown audit is not described', serverEnv().ctx.getEvalResponseState('NHA-NOPE').success === false);
 }
 
