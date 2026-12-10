@@ -2242,6 +2242,17 @@ function createActionRegistry() {
       'index.html, CreateActionRegistry.gs, tests/navigation-test.js',
       'Danzen',
       'Partly done'
+    ],
+    [
+      '200',
+      '2026-12-11',
+      'Feature',
+      'NH + TI',
+      'Request: the audited team member should be able to Acknowledge or Dispute an evaluation on the evaluation page, and the analyst who submitted the audit should get a receipt email.',
+      'DONE in code, with tests (not yet pushed). EvalView has a Your Response card under the Customer Experience Blueprint: a green Acknowledge and a red Dispute button. Acknowledge asks to confirm; Dispute needs a reason of at least 5 letters (max 1000). Decisions by Danzen: reason required, only the evaluated team member can answer (signed-in address must equal the audit Agent Email; TL, OM and admins only see the page), one answer only and it cannot be changed. The answer is written on the new Eval_Response sheet (time, ref, answer, reason, responder, analyst address, receipt status) under the script lock, checked twice for a duplicate. The receipt goes to the Observer Email only if it is a company address; if the email fails the answer is still saved and the sheet says Failed. Everyone who opens the page afterwards sees the answer and its time, not the reason. Code.gs: getEvalResponseState, saveEvalResponse, buildEvalReceiptHTML_. Not live-tested as a real team member (no such account); layout checked in a local preview. Audits saved before the Agent Email column existed cannot be answered.',
+      'Code.gs, Config.gs, EvalView.html, CreateActionRegistry.gs, tests/eval-response-test.js, tests/access-control-test.js',
+      'Danzen',
+      'Partly done'
     ]
   ];
 

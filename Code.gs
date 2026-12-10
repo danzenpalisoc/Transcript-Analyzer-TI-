@@ -2321,6 +2321,130 @@ function saveEvalSurvey(auditRef, stars, expType, comments) {
   }
 }
 
+// ── Acknowledge / Dispute (evaluation page) ──────────────────────────────────
+// Only the audited team member (the signed-in address equals the audit's 'Agent Email') can answer, once. The answer is written
+// on the Eval_Response sheet and a receipt email goes to the analyst who saved the audit ('Observer Email').
+function _evalCaller_() {
+  try { return (Session.getActiveUser().getEmail() || '').toString().toLowerCase().trim(); } catch (e) { return ''; }
+}
+function _evalAuditRow_(ref) {
+  var rows = readAuditLog_();
+  for (var i = 0; i < rows.length; i++) if (String(rows[i]['Audit Ref'] || '').trim() === ref) return rows[i];
+  return null;
+}
+// { row, response, at } of the answer already given for this audit, or null. Reads the sheet only when it exists.
+function _evalFindResponse_(sheet, ref) {
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, EVAL_RESPONSE_HEADERS.length).getValues();
+  for (var i = 0; i < data.length; i++) {
+    if (String(data[i][1] || '').trim() === ref) return { row: i + 2, at: String(data[i][0] || ''), response: String(data[i][2] || '') };
+  }
+  return null;
+}
+
+// What the page needs to draw the Your Response card: may this viewer answer, and has it been answered.
+function getEvalResponseState(auditRef) {
+  try {
+    var ref = _oneLine_(auditRef, 64);
+    if (!isValidAuditRef_(ref)) return { success: false };
+    var row = _evalAuditRow_(ref);
+    if (!row) return { success: false };
+    var who = _evalCaller_(), agent = String(row['Agent Email'] || '').toLowerCase().trim();
+    var prior = _evalFindResponse_(getOrCreateSpreadsheet().getSheetByName(EVAL_RESPONSE_SHEET), ref);
+    return {
+      success: true,
+      canRespond: !!who && !!agent && who === agent,
+      response: prior ? prior.response : '',
+      respondedAt: prior ? prior.at : ''
+    };
+  } catch (e) {
+    Logger.log('getEvalResponseState error: ' + e);
+    return { success: false };
+  }
+}
+
+// decision: 'acknowledge' or 'dispute'. A dispute needs a reason.
+function saveEvalResponse(auditRef, decision, reason) {
+  try {
+    var ref = _oneLine_(auditRef, 64);
+    if (!isValidAuditRef_(ref)) return { success: false, error: 'Missing audit reference.' };
+    var label = decision === 'acknowledge' ? 'Acknowledged' : (decision === 'dispute' ? 'Disputed' : '');
+    if (!label) return { success: false, error: 'Please choose Acknowledge or Dispute.' };
+    var text = label === 'Disputed' ? String(reason || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ').trim().substring(0, 1000) : '';
+    if (label === 'Disputed' && text.length < 5) return { success: false, error: 'Please tell us why you are disputing this evaluation.' };
+
+    var who = _evalCaller_();
+    if (!who) return { success: false, error: 'We could not tell who you are. Please sign in with your work account and try again.' };
+    var row = _evalAuditRow_(ref);
+    if (!row) return { success: false, error: 'Audit reference not found.' };
+    var agent = String(row['Agent Email'] || '').toLowerCase().trim();
+    if (!agent || who !== agent) return { success: false, error: 'Only the team member who was evaluated can acknowledge or dispute this evaluation.' };
+
+    var ss = getOrCreateSpreadsheet();
+    var sheet = getOrCreateSheet(ss, EVAL_RESPONSE_SHEET);
+    ensureHeaders(sheet, EVAL_RESPONSE_HEADERS);   // takes the script lock itself, so it runs before the locked write below
+    var asText = function(v) { var s = String(v === null || v === undefined ? '' : v); return /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
+    var tz = Session.getScriptTimeZone();
+    var stamp = Utilities.formatDate(new Date(), tz, 'M/d/yyyy HH:mm:ss');
+    var obsEmail = String(row['Observer Email'] || '').toLowerCase().trim();
+    var saved = _withSheetLock_(AUDIT_SAVE_LOCK_WAIT_MS, function() {
+      var prior = _evalFindResponse_(sheet, ref);          // checked again under the lock: two presses cannot both write
+      if (prior) return { dup: prior };
+      sheet.appendRow([stamp, asText(ref), label, asText(text), asText(who), asText(obsEmail), '']);
+      return { row: sheet.getLastRow() };
+    });
+    if (!saved.locked) return { success: false, error: 'The spreadsheet is busy right now. Please try again in a minute.' };
+    if (saved.value.dup) return { success: false, already: true, response: saved.value.dup.response, respondedAt: saved.value.dup.at,
+                                  error: 'This evaluation was already ' + saved.value.dup.response.toLowerCase() + '.' };
+
+    // Receipt email to the analyst. The answer is already saved, so a mail problem is reported but never undoes it.
+    var receipt = 'No analyst address';
+    if (_isInternalEmail_(obsEmail)) {
+      try {
+        var agentName = _oneLine_(row['Team Member'], 80) || 'The team member';
+        var baseUrl = ScriptApp.getService().getUrl();
+        var link = baseUrl + '?page=eval&ref=' + encodeURIComponent(ref);
+        var iid = _oneLine_(row['Interaction ID'], 120);
+        MailApp.sendEmail({
+          to: obsEmail,
+          subject: label + ': ' + _oneLine_(agentName, 60) + ' — ' + ref,
+          body: agentName + ' ' + label.toLowerCase() + ' the evaluation ' + ref + ' on ' + stamp + '.' + (text ? ' Reason: ' + text : '') + ' ' + link,
+          htmlBody: buildEvalReceiptHTML_(label, agentName, _oneLine_(row['SAP ID'], 40), ref, iid, stamp, text, link, _oneLine_(row['Observer Name'], 60)),
+          name: 'NH Call Analyzer'
+        });
+        receipt = 'Sent';
+      } catch (me) { Logger.log('saveEvalResponse receipt failed: ' + me); receipt = 'Failed'; }
+    }
+    try { sheet.getRange(saved.value.row, EVAL_RESPONSE_HEADERS.length).setValue(receipt); } catch (we) {}
+    return { success: true, response: label, respondedAt: stamp, receipt: receipt };
+  } catch (e) {
+    Logger.log('saveEvalResponse error: ' + e);
+    return { success: false, error: 'Your response could not be saved. Please try again in a moment.' };
+  }
+}
+
+// The receipt the analyst gets when the team member answers. Same look as the evaluation email; every value is escaped.
+function buildEvalReceiptHTML_(label, agentName, sapId, ref, interactionId, stamp, reason, link, observerName) {
+  var e = escEmail, ok = label === 'Acknowledged';
+  var tone = ok ? '#1F7A3D' : '#B3261E';
+  function row(l, v) {
+    return '<tr><td style="padding:8px 14px 2px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#6A3D99">' + e(l) + '</td></tr>' +
+           '<tr><td style="padding:0 14px 8px;font-size:14px;color:#1A1A2E;border-bottom:1px solid #E8DEF5">' + e(v || '—') + '</td></tr>';
+  }
+  return '<div style="font-family:Helvetica Neue,Helvetica,Arial,sans-serif;max-width:620px;color:#1A1A2E">' +
+    '<div style="background:#4B286D;padding:18px 24px;border-radius:8px 8px 0 0"><div style="color:#fff;font-size:16px;font-weight:700">Evaluation receipt</div></div>' +
+    '<div style="background:#fff;border:1px solid #E0D8F0;border-top:none;padding:22px 24px;border-radius:0 0 8px 8px">' +
+    '<p style="margin:0 0 14px;font-size:14px">Hi ' + e(observerName || 'there') + ',</p>' +
+    '<p style="margin:0 0 16px;font-size:14px;line-height:1.5"><strong>' + e(agentName) + '</strong> has ' +
+      '<strong style="color:' + tone + '">' + e(label.toLowerCase()) + '</strong> the evaluation you submitted.</p>' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F3FC;border-radius:6px;margin-bottom:16px">' +
+      row('Response', label) + row('Team member', agentName) + row('SAP ID', sapId) + row('Audit reference', ref) +
+      row('Interaction', interactionId) + row('Responded at', stamp) + (reason ? row('Reason for the dispute', reason) : '') +
+    '</table>' +
+    '<a href="' + e(link).replace(/"/g, '&quot;') + '" style="display:inline-block;background:#4B286D;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:6px">View the evaluation</a>' +
+    '</div></div>';
+}
+
 function getEvalViewData(auditRef) {
   try {
     // ── Fast path: CacheService (avoids all sheet reads on repeat visits) ────────

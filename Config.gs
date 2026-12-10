@@ -82,6 +82,10 @@ var EVAL_SURVEY_SHEET   = 'Eval_Survey';
 var EVAL_SURVEY_HEADERS = ['Submitted At', 'Audit Ref', 'Rating (1-5)', 'Experience Type', 'Comments', 'Respondent'];
 var EVAL_SURVEY_TYPES   = ['', 'Coaching Session', 'Side-by-Side Monitoring', 'Remote Monitoring', 'Calibration', 'Self-Review'];   // the choices in EvalView.html
 
+// The Acknowledge / Dispute answer the audited team member gives on the evaluation page: one row for each audit, never changed afterwards.
+var EVAL_RESPONSE_SHEET   = 'Eval_Response';
+var EVAL_RESPONSE_HEADERS = ['Responded At', 'Audit Ref', 'Response', 'Dispute Reason', 'Responder', 'Observer Email', 'Receipt Email'];
+
 // External audit tracking spreadsheet (shared by user)
 var AUDIT_TRACKING_SS_ID = '1wy65jF6bz15tIQs5uozxksA2z7yDwxWOszaOrVCGuaM';
 

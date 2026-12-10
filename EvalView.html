@@ -77,6 +77,35 @@ body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background:#F0EBF8;
 .ev-search-btn{width:100%;background:#4B286D;color:#fff;border:none;border-radius:5px;padding:9px;font-size:12px;font-weight:700;cursor:pointer}
 .ev-search-res{margin-top:8px;font-size:12px;color:#555}
 
+/* Your response: Acknowledge / Dispute */
+.ev-resp-body{padding:16px}
+.ev-resp-help{font-size:13px;line-height:1.5;color:#3A3A4E;margin-bottom:12px}
+.ev-resp-actions{display:flex;gap:12px;flex-wrap:wrap}
+.ev-resp-btn{flex:1 1 200px;min-height:48px;border:none;border-radius:6px;color:#fff;font-family:inherit;font-size:15px;font-weight:700;letter-spacing:.2px;cursor:pointer;transition:background-color .2s,box-shadow .2s}
+.ev-resp-btn.ack{background:#1F7A3D}
+.ev-resp-btn.ack:hover{background:#17612F}
+.ev-resp-btn.dis{background:#B3261E}
+.ev-resp-btn.dis:hover{background:#8F1E18}
+.ev-resp-btn:focus-visible,.ev-resp-link:focus-visible{outline:3px solid #4B286D;outline-offset:2px}
+.ev-resp-btn:disabled{opacity:.55;cursor:not-allowed}
+.ev-resp-panel{margin-top:14px;padding:14px;border:1px solid #D5C8EC;border-radius:6px;background:#F7F3FC}
+.ev-resp-panel p{font-size:13px;line-height:1.5;margin-bottom:10px}
+.ev-resp-panel label{display:block;font-size:13px;font-weight:700;color:#4B286D;margin-bottom:6px}
+.ev-resp-ta{width:100%;min-height:90px;border:1px solid #8E78B0;border-radius:4px;padding:9px 10px;font-family:inherit;font-size:14px;color:#1A1A2E;resize:vertical;background:#fff}
+.ev-resp-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.ev-resp-confirm{min-height:44px;padding:0 20px;border:none;border-radius:6px;color:#fff;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.ev-resp-confirm.ack{background:#1F7A3D}
+.ev-resp-confirm.dis{background:#B3261E}
+.ev-resp-confirm:disabled{opacity:.55;cursor:not-allowed}
+.ev-resp-cancel{min-height:44px;padding:0 16px;background:transparent;border:1px solid #8E78B0;border-radius:6px;color:#4B286D;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.ev-resp-msg{margin-top:12px;font-size:14px;font-weight:600;line-height:1.5}
+.ev-resp-msg.ok{color:#1F7A3D}
+.ev-resp-msg.err{color:#B3261E}
+.ev-resp-done{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:6px;font-size:14px;font-weight:700}
+.ev-resp-done.ack{background:#E8F5EC;color:#14532B;border:1px solid #9BD3AE}
+.ev-resp-done.dis{background:#FDECEA;color:#8F1E18;border:1px solid #F0AAA5}
+@media(prefers-reduced-motion:reduce){.ev-resp-btn{transition:none}}
+
 /* Loading */
 .ev-loading{text-align:center;padding:60px 20px;color:#6A3D99}
 .ev-spinner{width:38px;height:38px;border:4px solid #E8DEF5;border-top-color:#4B286D;border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 14px}
@@ -148,6 +177,32 @@ body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background:#F0EBF8;
         <div class="ev-card-header">&#127922; Customer Experience Blueprint</div>
         <div class="ev-analysis-wrap" id="ev-analysis">
           <p style="color:#6B6B6B;text-align:center;padding:24px">Loading evaluation content...</p>
+        </div>
+      </div>
+
+      <!-- Your response: Acknowledge / Dispute (shown to the evaluated team member, and to anyone once an answer exists) -->
+      <div class="ev-card" id="ev-resp-card" style="display:none">
+        <div class="ev-card-header">Your Response</div>
+        <div class="ev-resp-body">
+          <div id="ev-resp-form">
+            <p class="ev-resp-help">Please review this evaluation, then let your analyst know where you stand. You can answer once, and the answer cannot be changed afterwards.</p>
+            <div class="ev-resp-actions">
+              <button type="button" class="ev-resp-btn ack" id="ev-ack-btn" onclick="openResp('acknowledge')">Acknowledge</button>
+              <button type="button" class="ev-resp-btn dis" id="ev-dis-btn" onclick="openResp('dispute')">Dispute</button>
+            </div>
+            <div class="ev-resp-panel" id="ev-resp-panel" style="display:none">
+              <p id="ev-resp-ask"></p>
+              <div id="ev-resp-reason-wrap" style="display:none">
+                <label for="ev-resp-reason">Why are you disputing this evaluation? (required)</label>
+                <textarea class="ev-resp-ta" id="ev-resp-reason" maxlength="1000" placeholder="Explain what you disagree with"></textarea>
+              </div>
+              <div class="ev-resp-row">
+                <button type="button" class="ev-resp-confirm" id="ev-resp-send" onclick="sendResp()">Confirm</button>
+                <button type="button" class="ev-resp-cancel" id="ev-resp-cancel" onclick="closeResp()">Cancel</button>
+              </div>
+            </div>
+          </div>
+          <div class="ev-resp-msg" id="ev-resp-msg" role="status" aria-live="polite"></div>
         </div>
       </div>
 
@@ -431,6 +486,78 @@ function render(d) {
 
   document.getElementById('ev-loading').style.display = 'none';
   document.getElementById('ev-content').style.display = 'block';
+  initResp();
+}
+
+// ── Acknowledge / Dispute ──
+// The state is asked from the server on its own (the page data is cached for hours, an answer must show at once).
+var _respMode = '', _respAsked = false;
+function initResp() {
+  if (_respAsked) return;
+  _respAsked = true;
+  google.script.run
+    .withSuccessHandler(function(s) { showRespState(s); })
+    .withFailureHandler(function() {})
+    .getEvalResponseState(_auditRef);
+}
+function showRespState(s) {
+  var card = document.getElementById('ev-resp-card');
+  var form = document.getElementById('ev-resp-form');
+  var msg  = document.getElementById('ev-resp-msg');
+  if (!s || !s.success) { card.style.display = 'none'; return; }
+  if (s.response) {                       // already answered: everyone who can open the page sees what it was, nobody can change it
+    var ack = s.response === 'Acknowledged';
+    form.style.display = 'none';
+    msg.className = 'ev-resp-done ' + (ack ? 'ack' : 'dis');
+    msg.textContent = (ack ? 'Acknowledged' : 'Disputed') + (s.respondedAt ? ' on ' + s.respondedAt : '');
+    card.style.display = '';
+    return;
+  }
+  if (!s.canRespond) { card.style.display = 'none'; return; }
+  form.style.display = '';
+  card.style.display = '';
+}
+function openResp(mode) {
+  _respMode = mode;
+  var dis = mode === 'dispute';
+  document.getElementById('ev-resp-ask').textContent = dis
+    ? 'Your analyst will be told that you dispute this evaluation, together with your reason.'
+    : 'Acknowledge this evaluation? Your analyst will be notified, and this cannot be changed afterwards.';
+  document.getElementById('ev-resp-reason-wrap').style.display = dis ? 'block' : 'none';
+  var send = document.getElementById('ev-resp-send');
+  send.textContent = dis ? 'Submit Dispute' : 'Confirm Acknowledge';
+  send.className = 'ev-resp-confirm ' + (dis ? 'dis' : 'ack');
+  var msg = document.getElementById('ev-resp-msg'); msg.className = 'ev-resp-msg'; msg.textContent = '';
+  document.getElementById('ev-resp-panel').style.display = 'block';
+  (dis ? document.getElementById('ev-resp-reason') : send).focus();
+}
+function closeResp() {
+  _respMode = '';
+  document.getElementById('ev-resp-panel').style.display = 'none';
+  var msg = document.getElementById('ev-resp-msg'); msg.className = 'ev-resp-msg'; msg.textContent = '';
+}
+function sendResp() {
+  var dis = _respMode === 'dispute';
+  if (!_respMode) return;
+  var reason = dis ? document.getElementById('ev-resp-reason').value.trim() : '';
+  var msg = document.getElementById('ev-resp-msg');
+  if (dis && reason.length < 5) { msg.className = 'ev-resp-msg err'; msg.textContent = 'Please tell us why you are disputing this evaluation.'; document.getElementById('ev-resp-reason').focus(); return; }
+  var ids = ['ev-ack-btn', 'ev-dis-btn', 'ev-resp-send', 'ev-resp-cancel'];
+  function lock(on) { ids.forEach(function(i) { document.getElementById(i).disabled = on; }); }
+  lock(true);
+  msg.className = 'ev-resp-msg'; msg.textContent = 'Saving your response…';
+  google.script.run
+    .withSuccessHandler(function(r) {
+      if (r && r.success) {
+        showRespState({ success: true, response: r.response, respondedAt: r.respondedAt });
+        if (r.receipt && r.receipt !== 'Sent') document.getElementById('ev-resp-msg').textContent += ' (Your response is saved, but your analyst could not be emailed.)';
+        return;
+      }
+      if (r && r.already) { showRespState({ success: true, response: r.response, respondedAt: r.respondedAt }); return; }
+      lock(false); msg.className = 'ev-resp-msg err'; msg.textContent = (r && r.error) || 'Your response could not be saved. Please try again.';
+    })
+    .withFailureHandler(function() { lock(false); msg.className = 'ev-resp-msg err'; msg.textContent = 'Your response could not be saved. Please try again in a moment.'; })
+    .saveEvalResponse(_auditRef, _respMode, reason);
 }
 
 function submitSurvey() {
